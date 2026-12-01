@@ -53,7 +53,7 @@ fun main() {
 /**
  * For every recorded tick (`metric_failed_monitors` row) whose *next* tick was flagged as a G0
  * (Accidents) failure during the original evaluation run, replays that exact recorded scene (via
- * `LibsumoDynamicDataCollector.replayTickForMutant`) once per known mutant, to check:
+ * `LibsumoDynamicDataCollector.replayFromTickForDuration`) once per known mutant, to check:
  * 1. Does the mutant that originally produced the tick still reproduce the G0 failure when
  *    replayed?
  * 2. Do any *other* mutants, substituted into that same recorded scene, additionally trigger a G0
@@ -118,9 +118,9 @@ object G0MutantCoverageReplayAnalysis {
    * @param workerId This worker's index, in `0 until numWorkers`.
    * @param numWorkers Total number of workers splitting the flagged-tick list.
    * @param leadTimeSeconds When `null` (default), replays each flagged tick exactly as recorded —
-   *   one step from the critical moment itself, via `replayTickForMutant`. When set, instead finds
-   *   the tick closest to `leadTimeSeconds` *before* each flagged tick (same scenario/mutant) and
-   *   replays continuously from there through to one step past the original moment, via
+   *   one step from the critical moment itself (`stepCount = 1`). When set, instead finds the tick
+   *   closest to `leadTimeSeconds` *before* each flagged tick (same scenario/mutant) and replays
+   *   continuously from there through to one step past the original moment, via
    *   `replayFromTickForDuration` — see [LeadTimeReplay] and
    *   [tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector.replayFromTickForDuration]
    *   for why this matters for background-vehicle behaviour a single-step replay can't reproduce.

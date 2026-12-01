@@ -17,8 +17,6 @@
 
 package tools.aqua.stars.coverage.significance.utils
 
-import java.io.File
-import kotlin.io.path.Path
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.Case
 import org.jetbrains.exposed.sql.Column
@@ -29,9 +27,6 @@ import tools.aqua.stars.core.serialization.tsc.SerializableTSCNode
 import tools.aqua.stars.core.tsc.TSC
 import tools.aqua.stars.core.tsc.instance.TSCInstance
 import tools.aqua.stars.core.tsc.node.TSCNode
-import tools.aqua.stars.coverage.significance.COLLISION_FILE_EXTENSION
-import tools.aqua.stars.coverage.significance.EXPORT_FILE_EXTENSION
-import tools.aqua.stars.coverage.significance.SCENARIO_FILE_EXTENSION
 import tools.aqua.stars.coverage.significance.db.dataclasses.TSCEntry
 
 /** JSON configuration for serialization and deserialization. */
@@ -154,32 +149,6 @@ fun TSC<
     TSCEntry(
         tscJson = SerializableTSCNode(this.rootNode).getJsonString(),
         possibleTSCInstancesCount = this.instanceCount.toInt())
-
-/**
- * Lists all files in a directory, sorted by name.
- *
- * @param dir Directory path.
- * @return List of files sorted by name.
- */
-fun listSortedFiles(dir: String): List<File> =
-    Path(dir).toFile().listFiles()?.toList()?.sortedBy { it.name } ?: emptyList()
-
-/**
- * Retrieves the base key of a file by removing known extensions.
- *
- * @return String The base key of the file.
- * @receiver File The file from which to extract the base key.
- */
-fun File.baseKey(): String {
-  val n = name
-  return when {
-    n.endsWith(SCENARIO_FILE_EXTENSION) -> n.removeSuffix(SCENARIO_FILE_EXTENSION)
-    n.endsWith(EXPORT_FILE_EXTENSION) -> n.removeSuffix(EXPORT_FILE_EXTENSION)
-    n.endsWith(COLLISION_FILE_EXTENSION) -> n.removeSuffix(COLLISION_FILE_EXTENSION)
-    n.endsWith(".xml") -> n.removeSuffix(".xml")
-    else -> n
-  }
-}
 
 /**
  * Generates a SUMO vehicle id: `"ego"` for the ego vehicle (there is only ever one), or

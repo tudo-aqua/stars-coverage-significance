@@ -215,52 +215,22 @@ class LibsumoDynamicDataCollector(
   }
 
   /**
-   * Reconstructs [tick]'s full traffic scene (every vehicle recorded in
+   * Reconstructs [startTick]'s full traffic scene (every vehicle recorded in
    * [MetricFailedMonitorsEntry.allVehiclesJson], placed via [computeReplayPlacements] at each
-   * vehicle's own recorded position/speed/ acceleration/type) in a fresh simulation, lets
-   * [mutantId] take control of the ego for exactly one step, and returns the resulting next-tick
-   * [TimeStep] — i.e. what that mutant would actually do faced with this exact recorded scene, and
-   * what happens immediately afterwards (including collisions).
+   * vehicle's own recorded position/speed/acceleration/type) in a fresh simulation and lets
+   * [mutantId] control the ego continuously for up to [stepCount] simulated steps — re-deciding a
+   * maneuver every step, exactly like [runGeneratedScenario]'s loop — stopping early if a collision
+   * ends the run or the ego leaves the simulation. Each step is captured via the shared
+   * [getCurrentTimeStep].
    *
-   * Mirrors [runGeneratedScenario]'s loop body: one [Simulation.step] materializes the placed scene
-   * as "tick T" (matching the live loop's first iteration), then the mutant's `controlTick` decides
-   * a maneuver from that state, then a second [Simulation.step] applies it and produces "tick T+1",
-   * which is captured via the shared [getCurrentTimeStep].
-   *
-   * A thin wrapper around [replayFromTickForDuration] with `stepCount = 1` — see that function for
-   * the general multi-step case (used to give a mutant lead time before a recorded tick instead of
-   * placing it right at the critical moment).
-   *
-   * @param runId Run identifier to tag the resulting [TimeStep] with (the run [tick] originated
-   *   from).
-   * @param tick The recorded tick to reconstruct.
-   * @param scenario The scenario starting configuration [tick] belongs to (used only for [TimeStep]
-   *   identifier/source labelling, exactly as in [runGeneratedScenario]).
-   * @param mutantId Id of the mutant which should control the ego for this one step.
-   * @return The resulting next-tick [TimeStep], or `null` if the ego left the simulation.
-   */
-  fun replayTickForMutant(
-      runId: Int,
-      tick: MetricFailedMonitorsEntry,
-      scenario: ScenarioStartingConfigurationEntry,
-      mutantId: Int,
-  ): TimeStep? =
-      replayFromTickForDuration(runId, tick, scenario, mutantId, stepCount = 1).lastOrNull()
-
-  /**
-   * Reconstructs [startTick]'s full traffic scene (same placement logic as [replayTickForMutant])
-   * and lets [mutantId] control the ego continuously for up to [stepCount] simulated steps —
-   * re-deciding a maneuver every step, exactly like [runGeneratedScenario]'s loop — stopping early
-   * if a collision ends the run or the ego leaves the simulation.
-   *
-   * Unlike [replayTickForMutant]'s single lookahead step, this simulates an extended window. It
-   * exists to test whether giving a mutant more lead time *before* a recorded near-miss/accident
-   * tick — i.e. starting the reconstruction from an earlier tick and stepping forward through to
-   * (and one past) the original tick's moment — is enough for it to avoid a failure that a
-   * single-step replay from the critical moment itself reports as unavoidable. A single-step SUMO
-   * lane-change decision from a freshly-placed vehicle can't reproduce what a background vehicle
-   * would do given a real run-up (see `G0MutantCoverageReplayAnalysis`'s "lead time" docs for the
-   * full reasoning) — this makes that run-up actually happen in the replay too.
+   * With `stepCount = 1` this answers what the mutant would do faced with exactly the recorded
+   * scene. Longer windows exist to test whether giving a mutant more lead time *before* a recorded
+   * near-miss/accident tick — i.e. starting the reconstruction from an earlier tick and stepping
+   * forward through to (and one past) the original tick's moment — is enough for it to avoid a
+   * failure that a single-step replay from the critical moment itself reports as unavoidable. A
+   * single-step SUMO lane-change decision from a freshly-placed vehicle can't reproduce what a
+   * background vehicle would do given a real run-up (see `G0MutantCoverageReplayAnalysis`'s "lead
+   * time" docs for the full reasoning) — this makes that run-up actually happen in the replay too.
    *
    * @param runId Run identifier to tag the resulting [TimeStep]s with.
    * @param startTick The recorded tick to reconstruct and start stepping forward from — normally an

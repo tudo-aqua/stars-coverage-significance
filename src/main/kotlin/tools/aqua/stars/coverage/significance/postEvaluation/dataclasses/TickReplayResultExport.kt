@@ -21,7 +21,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * Result of replaying one recorded tick with one mutant in control for a single simulated step (see
- * `tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector.replayTickForMutant`).
+ * `tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector.replayFromTickForDuration` with
+ * `stepCount = 1`).
  *
  * @property tickId `metric_failed_monitors.id` of the replayed tick.
  * @property originalTick `metric_failed_monitors.tick` value of the replayed tick.

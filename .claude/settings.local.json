@@ -73,7 +73,8 @@
       "Bash(./gradlew compileTestKotlin --console=plain)",
       "Bash(cat)",
       "Bash(bash /tmp/test_and.sh)",
-      "Bash(echo \"exit: $?\")"
+      "Bash(echo \"exit: $?\")",
+      "mcp__idea__execute_sql_query"
     ]
   }
 }

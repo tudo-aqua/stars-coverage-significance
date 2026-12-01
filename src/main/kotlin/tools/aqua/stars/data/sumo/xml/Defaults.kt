@@ -17,27 +17,12 @@
 
 package tools.aqua.stars.data.sumo.xml
 
-import tools.aqua.stars.data.sumo.dataclasses.dynamicData.VehicleType
-import tools.aqua.stars.data.sumo.dataclasses.routeData.VehicleTypeDefinition
-import tools.aqua.stars.data.sumo.dataclasses.staticData.BoundaryBox
-import tools.aqua.stars.data.sumo.dataclasses.staticData.Edge
 import tools.aqua.stars.data.sumo.dataclasses.staticData.Junction
 import tools.aqua.stars.data.sumo.dataclasses.staticData.JunctionType
-import tools.aqua.stars.data.sumo.dataclasses.staticData.Lane
-import tools.aqua.stars.data.sumo.dataclasses.staticData.Location
 import tools.aqua.stars.data.sumo.dataclasses.staticData.Point
-import tools.aqua.stars.data.sumo.dataclasses.staticData.Projection
 
-/** Non-null placeholder objects used when SUMO output omits or references unknown ids. */
+/** Non-null placeholder objects used when the road network references unknown ids. */
 object Defaults {
-
-  /** Placeholder location used when no location data is available. */
-  val unknownLocation =
-      Location(
-          netOffset = Point(0.0f, 0.0f),
-          convertedBoundary = BoundaryBox(0.0, 0.0, 0.0, 0.0),
-          originalBoundary = BoundaryBox(0.0, 0.0, 0.0, 0.0),
-          projection = Projection.None)
 
   /** Placeholder junction used for internal/unknown edges. */
   val unknownJunction: Junction =
@@ -46,36 +31,4 @@ object Defaults {
           junctionType = JunctionType.UNKNOWN,
           location = Point(0.0f, 0.0f),
           shape = emptyList())
-
-  /** Placeholder edge used when an edge id cannot be resolved. */
-  val unknownEdge: Edge =
-      Edge(
-          edgeId = "UNKNOWN_EDGE",
-          fromJunction = unknownJunction,
-          toJunction = unknownJunction,
-          edgeFunction = "",
-          edgePriority = 0)
-
-  /** Placeholder lane used when a lane id cannot be resolved. */
-  val unknownLane: Lane =
-      Lane(
-          laneId = "UNKNOWN_LANE",
-          laneIndex = 0,
-          speedLimitMetersPerSecond = 0.0f,
-          laneLengthMeters = 0.0f,
-          laneShape = emptyList(),
-          parentEdge = unknownEdge)
-
-  /** Placeholder vehicle type used when a vehicle's type cannot be resolved. */
-  val unknownVehicleTypeDefinition =
-      VehicleTypeDefinition(
-          typeId = "UNKNOWN_TYPE",
-          vehicleClass = "",
-          minGapMeters = 0.0,
-          tauSeconds = 0.0,
-          parameters = emptyList(),
-          rawAttributes = emptyMap())
-
-  /** Placeholder vehicle type used when a vehicle's type cannot be resolved. */
-  val unknownVehicleType = VehicleType(unknownVehicleTypeDefinition)
 }

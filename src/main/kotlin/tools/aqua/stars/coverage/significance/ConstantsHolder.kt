@@ -25,18 +25,6 @@ const val EXPERIMENT_DIR = "$BASE_DIR/experiment"
 const val HIGHWAY_TRAFFIC_EXPERIMENT_DIR = "$BASE_DIR/highwayTraffic"
 /** Directory path for FCD replay files. */
 const val FCD_DIR = "$BASE_DIR/fcdReplay"
-/** Sub-directory for scenario files. */
-const val SCENARIO_DIR = "$EXPERIMENT_DIR/scenarios"
-/** Sub-directory for exported SUMO files. */
-const val EXPORT_DIR = "$EXPERIMENT_DIR/export"
-/** Sub-directory for collision files. */
-const val COLLISION_DIR = "$EXPERIMENT_DIR/collision"
-/** File extension for scenario files. */
-const val SCENARIO_FILE_EXTENSION = "rou.xml"
-/** File extension for exported SUMO files. */
-const val EXPORT_FILE_EXTENSION = "export.xml"
-/** File extension for collision files. */
-const val COLLISION_FILE_EXTENSION = "collisions.xml"
 /** Name of the network file. */
 const val NETWORK_FILE_NAME = "gridHighway.net.xml"
 /** Name of the FCD replay file. */
