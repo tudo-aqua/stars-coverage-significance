@@ -25,7 +25,7 @@ scenarios.
 
 | Item | Where | Notes |
 | --- | --- | --- |
-| Tick table | `metric_failed_monitors` (`MetricFailedMonitorsTable.kt`) | One row per run and tick; ticks every 100 ms, at most 41 per run (0.0 s to 4.0 s); a run stops at the first collision |
+| Tick table | `metric_failed_monitors` (relocated to `tickEvaluation/db/tables/MetricFailedMonitorsTable.kt`, no longer written by the live pipeline) | One row per run and tick; ticks every 100 ms, at most 41 per run (0.0 s to 4.0 s); a run stops at the first collision |
 | Keys | `scenario_config_id`, `mutant_id`, `run_id`, `tick` | 196,608 starting scenarios |
 | Accident flag | `monitor_g0_Accidents_failed`, `next_tick_monitor_g0_Accidents_failed` | The other six monitors are **not** used (see decisions) |
 | Own-lane front and rear | `surrounding_front_ttc_s`, `surrounding_front_tg_s`, `surrounding_rear_ttc_s`, `surrounding_rear_tg_s` | TTC is NULL when not closing; treat NULL as +infinity |
@@ -104,17 +104,21 @@ steps do not touch the tick table again.
 
 ### A. Per-pair outcomes and kill matrices
 
-1. Materialized view or table `scenario_mutant_outcomes`, one row per (`scenario_config_id`,
-   `mutant_id`), built from `metric_failed_monitors` in one pass:
-   - `accident_any`: G0 failed at any tick, `BOOL_OR(monitor_g0_Accidents_failed)`. The existing
-     view uses the next-tick flag instead; both should agree except for an accident at tick 0.
-   - `min_front_ttc`, `min_front_tg`, `min_rear_ttc`, `min_rear_tg` over all ticks (NULL as +infinity).
-   - `min_rear_ttc_after_lc`, `min_rear_tg_after_lc`: the same, but only over ticks within 20 ticks
-     after a tick whose `ego_lane` differs from the previous tick.
+1. Table `scenario_mutant_outcomes`, one row per (`scenario_config_id`, `mutant_id`):
+   - `accident_any`: whether the ego collided with another vehicle at any tick.
+   - `min_front_ttc`, `min_front_tg`, `min_rear_ttc`, `min_rear_tg` over all ticks (NULL as +infinity),
+     plus the same four for the diagonal directions (front/rear left/right) kept for reference since
+     no per-tick data survives to recompute them later; the oracles (P4) use only front/rear.
+   - `min_rear_ttc_after_lc`, `min_rear_tg_after_lc`: the same, but only over ticks within
+     `lc_window_ticks` (default 20) after a tick whose `ego_lane` differs from the previous tick.
    - `n_ticks`, `first_accident_tick`.
-   - Implemented as the table `ScenarioMutantOutcomesTable` and `ScenarioMutantOutcomes.kt`; run
-     `./gradlew buildScenarioMutantOutcomes --args="--scope=baseline|mutants|all"`. It also stores `n_lane_changes` (for A.2a), `n_runs` (duplicate check) and
-     `lc_window_ticks`.
+   - Implemented as the table `ScenarioMutantOutcomesTable`, written directly by the live evaluation
+     worker's `ScenarioMutantOutcomeMetric` as each run finishes — no per-tick table backs this
+     anymore. It also stores `n_lane_changes` (for A.2a), `n_runs` (always 1: a later evaluation run
+     re-evaluating the same pair overwrites the row rather than merging into it) and
+     `lc_window_ticks`. The earlier batch-rebuild-from-ticks path (`ScenarioMutantOutcomes.kt`,
+     `./gradlew buildScenarioMutantOutcomes`) has moved to `tickEvaluation` for historical/reference
+     use against relocated old tick data only.
 2. Kill matrices, one per oracle, computed in Python from that table with thresholds as parameters:
    - Oracle TTC: `front_ttc < ttc_front OR rear_ttc[_after_lc] < ttc_rear` (P6); oracle TG likewise
      with `tg_front` and `tg_rear`.
