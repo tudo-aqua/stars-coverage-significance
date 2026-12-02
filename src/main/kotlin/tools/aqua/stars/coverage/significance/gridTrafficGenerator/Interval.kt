@@ -38,15 +38,12 @@ data class Interval(val start: Float, val end: Float) {
   fun center(): Float = (start + end) / 2.0f
 
   /**
-   * Picks a value from the interval.
+   * Picks a uniformly random value from the interval.
    *
    * @param rng Random number generator to use.
-   * @param variance If false, returns the center point; if true, returns a random point within the
-   *   interval.
    * @return Picked value from the interval.
    */
-  fun pick(rng: Random, variance: Boolean): Float =
-      if (!variance) center() else start + rng.nextFloat() * (end - start)
+  fun pick(rng: Random): Float = start + rng.nextFloat() * (end - start)
 
   /**
    * Checks if the interval is non-empty (i.e., start <= end).

@@ -122,16 +122,18 @@ enumerated.
 - **Start conditions.** Between consecutive vehicles on a lane (the ego included), the bumper gap must be at least
   10 m and the time to collision at least 4 s; otherwise the lane is drawn again. With the speeds above the worst
   closing speed is 60 km/h, which needs a gap of at least 67 m. That always fits into the 100 m cells.
-- **Position draws per configuration (J).** J defaults to 1. Draw j of a configuration is redrawn if it equals an
-  earlier draw of the same configuration. The nine configurations without other vehicles exist only once.
+- **Position draws per configuration.** Draw 0 of a configuration always places every vehicle at its cell centre.
+  On top of that, `additionalPositionDraws` (K, defaults to 0) further draws place the vehicles at a random
+  position inside the cells each; draw k is redrawn if it equals an earlier draw of the same configuration. The
+  nine configurations without other vehicles exist only once (there is nothing to vary for them).
 
-  | J | Scenarios |
+  | K | Scenarios |
   | --- | --- |
-  | 1 | 3,515,625 |
-  | 2 | 7,031,241 |
-  | 3 | 10,546,857 |
+  | 0 | 3,515,625 |
+  | 1 | 7,031,241 |
+  | 2 | 10,546,857 |
 
-  Raise J only after the benchmark (roadmap item 4).
+  Raise K only after the benchmark (roadmap item 4).
 
 ### 4.3 Storage
 
@@ -148,8 +150,7 @@ index.
 | Ego speeds | 80, 100, 120 km/h | `--egoSpeeds` |
 | Other speeds | 70, 90, 110, 130 km/h | `--otherSpeeds` |
 | Type per speed | 70:CALM, 90:NORMAL, 110:SPORTY, 130:SPEEDY | `--types` |
-| Position draws per configuration J | 1 | `--positionDraws` |
-| Position jitter | on | `--variance` |
+| Additional position draws per configuration K | 0 | `--additionalPositionDraws` |
 | Minimum start gap | 10 m | `--minStartGap` |
 | Minimum start TTC | 4 s | `--minStartTtc` |
 | Maximum speed above start speed | 10 km/h | `MAX_SPEED_ABOVE_START_SPEED_KMH` |

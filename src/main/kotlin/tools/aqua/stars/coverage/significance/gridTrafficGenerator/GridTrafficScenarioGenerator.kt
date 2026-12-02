@@ -39,25 +39,25 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
  * lanes. The ego sits in the middle row at the centre of the middle interval. A configuration fixes
  * the ego lane, the ego speed and the content of the other eight cells: empty, or a vehicle with
  * one of [otherSpeedsKmh], whose type follows from [typeBySpeedKmh]. All configurations are
- * enumerated, and each one is drawn [positionDraws] times with different positions inside the
- * cells.
+ * enumerated. Draw 0 of a configuration always places every vehicle at its cell centre; each of the
+ * [additionalPositionDraws] draws on top of that places the vehicles at a different random position
+ * inside the cells.
  *
  * Enumeration index of a scenario: `draw * configurationCount + configuration`, with `configuration
  * = (egoSpeedIndex * 3 + egoLane) * patternCount + pattern`. Each of the eight other cells, in
  * [cellIndex] order, is one base-(1 + S) digit of `pattern`, with S the number of [otherSpeedsKmh]:
  * 0 for an empty cell and k for the k-th speed.
  *
- * Positions are drawn uniformly inside the cells and rounded to 0.1 m. On every lane, consecutive
- * vehicles (the ego included) must start with a bumper gap of at least [minStartGapMeters] and a
- * time to collision of at least [minStartTtcSeconds]; otherwise the lane is drawn again. Without
- * [variance], every vehicle stands at its cell centre and the start conditions are not applied.
+ * Positions beyond draw 0 are drawn uniformly inside the cells and rounded to 0.1 m. On every lane,
+ * consecutive vehicles (the ego included) must start with a bumper gap of at least
+ * [minStartGapMeters] and a time to collision of at least [minStartTtcSeconds]; otherwise the lane
+ * is drawn again.
  *
  * @property egoSpeedsKmh Start speeds of the ego in km/h.
  * @property otherSpeedsKmh Start speeds of the other vehicles in km/h.
  * @property typeBySpeedKmh Vehicle type (driver profile) of another vehicle, by its start speed.
- * @property positionDraws Number of position draws per configuration.
- * @property variance Whether positions are drawn inside the cells instead of using the cell
- *   centres.
+ * @property additionalPositionDraws Number of randomized position draws per configuration, on top
+ *   of the cell-centre draw 0.
  * @property minStartGapMeters Minimum bumper gap between consecutive vehicles on a lane.
  * @property minStartTtcSeconds Minimum time to collision between consecutive vehicles on a lane.
  * @property vehicleLengthMeters Vehicle length used for the bumper gap.
@@ -76,8 +76,7 @@ data class GridTrafficScenarioGenerator(
     val otherSpeedsKmh: List<Int> = listOf(70, 90, 110, 130),
     val typeBySpeedKmh: Map<Int, GridVehicleType> =
         mapOf(70 to CALM, 90 to NORMAL, 110 to SPORTY, 130 to SPEEDY),
-    val positionDraws: Int = 1,
-    val variance: Boolean = true,
+    val additionalPositionDraws: Int = 0,
     val minStartGapMeters: Double = 10.0,
     val minStartTtcSeconds: Double = 4.0,
     val vehicleLengthMeters: Double = 5.0,
@@ -99,9 +98,8 @@ data class GridTrafficScenarioGenerator(
     val untyped = otherSpeedsKmh.filter { it !in typeBySpeedKmh }
     require(untyped.isEmpty()) { "typeBySpeedKmh has no type for the speeds $untyped" }
     require(EGO !in typeBySpeedKmh.values) { "typeBySpeedKmh must not map a speed to EGO" }
-    require(positionDraws >= 1) { "positionDraws must be at least 1 but was $positionDraws" }
-    require(variance || positionDraws == 1) {
-      "Without variance every position draw is the same, so positionDraws must be 1"
+    require(additionalPositionDraws >= 0) {
+      "additionalPositionDraws must not be negative but was $additionalPositionDraws"
     }
     require(minStartGapMeters >= 0.0 && minStartTtcSeconds >= 0.0 && vehicleLengthMeters >= 0.0) {
       "minStartGapMeters, minStartTtcSeconds and vehicleLengthMeters must not be negative"
@@ -125,8 +123,11 @@ data class GridTrafficScenarioGenerator(
   /** Number of configurations, `3 * E * (1 + S)^8` with E ego speeds. */
   val configurationCount: Long = GRID_SIZE.toLong() * egoSpeedsKmh.size * patternCount
 
-  /** Number of enumeration indices, [configurationCount] times [positionDraws]. */
-  val indexCount: Long = configurationCount * positionDraws
+  /**
+   * Number of enumeration indices, [configurationCount] times the draws per configuration (the
+   * cell-centre draw 0 plus [additionalPositionDraws]).
+   */
+  val indexCount: Long = configurationCount * (1L + additionalPositionDraws)
 
   /**
    * Number of configurations without other vehicles. Their position draw is always the same, so
@@ -206,8 +207,8 @@ data class GridTrafficScenarioGenerator(
 
   /** Returns the derived counts, for logging. */
   fun countSummary(): String =
-      "$patternCount cell patterns, $configurationCount configurations, $positionDraws position " +
-          "draw(s) per configuration, $scenarioCount scenarios"
+      "$patternCount cell patterns, $configurationCount configurations, $additionalPositionDraws " +
+          "additional position draw(s) per configuration, $scenarioCount scenarios"
 
   /**
    * A configuration: ego lane and speed, and the speed of the vehicle in every occupied cell.
@@ -249,7 +250,7 @@ data class GridTrafficScenarioGenerator(
       draw: Int,
       statistics: DrawStatistics?,
   ): Map<Int, Float> {
-    if (!variance) {
+    if (draw == 0) {
       return configuration.speedByCell.keys.associateWith { rowIntervals[it / GRID_SIZE].center() }
     }
     val earlierDraws = (0 until draw).map { positionsOf(configuration, it, statistics = null) }
@@ -289,7 +290,7 @@ data class GridTrafficScenarioGenerator(
       statistics?.let { it.laneDraws++ }
       val positions =
           cells.associateWith { cell ->
-            roundToPositionStep(rowIntervals[cell / GRID_SIZE].pick(rng, variance = true))
+            roundToPositionStep(rowIntervals[cell / GRID_SIZE].pick(rng))
           }
       if (startConditionsHold(configuration, lane, positions)) return positions
       statistics?.let { it.laneRejections++ }
@@ -336,7 +337,7 @@ data class GridTrafficScenarioGenerator(
     /**
      * Creates a generator from command-line arguments. Every argument is optional and defaults to
      * the constructor default: `--egoSpeeds=80,100,120`, `--otherSpeeds=70,90,110,130`,
-     * `--types=70:CALM,90:NORMAL,110:SPORTY,130:SPEEDY`, `--positionDraws=1`, `--variance=true`,
+     * `--types=70:CALM,90:NORMAL,110:SPORTY,130:SPEEDY`, `--additionalPositionDraws=0`,
      * `--minStartGap=10`, `--minStartTtc=4` and `--maxAttempts=1000`.
      *
      * @param args Command-line arguments.
@@ -349,8 +350,9 @@ data class GridTrafficScenarioGenerator(
           otherSpeedsKmh = CliArgs.optionalIntList(args, "otherSpeeds") ?: defaults.otherSpeedsKmh,
           typeBySpeedKmh =
               CliArgs.optionalString(args, "types")?.let(::parseTypes) ?: defaults.typeBySpeedKmh,
-          positionDraws = CliArgs.optionalInt(args, "positionDraws") ?: defaults.positionDraws,
-          variance = CliArgs.optionalBoolean(args, "variance", defaults.variance),
+          additionalPositionDraws =
+              CliArgs.optionalInt(args, "additionalPositionDraws")
+                  ?: defaults.additionalPositionDraws,
           minStartGapMeters =
               CliArgs.optionalDouble(args, "minStartGap") ?: defaults.minStartGapMeters,
           minStartTtcSeconds =

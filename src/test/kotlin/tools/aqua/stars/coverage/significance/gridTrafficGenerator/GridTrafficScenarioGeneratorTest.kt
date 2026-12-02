@@ -51,14 +51,14 @@ class GridTrafficScenarioGeneratorTest {
     assertEquals(390_625L, generator.patternCount)
     assertEquals(3_515_625L, generator.configurationCount)
     assertEquals(3_515_625L, generator.scenarioCount)
-    assertEquals(7_031_241L, generator.copy(positionDraws = 2).scenarioCount)
-    assertEquals(10_546_857L, generator.copy(positionDraws = 3).scenarioCount)
+    assertEquals(7_031_241L, generator.copy(additionalPositionDraws = 1).scenarioCount)
+    assertEquals(10_546_857L, generator.copy(additionalPositionDraws = 2).scenarioCount)
   }
 
   /** Every index yields one scenario, except later draws of ego-only configurations. */
   @Test
   fun `a small configuration with two draws yields every scenario once`() {
-    val generator = small.copy(positionDraws = 2)
+    val generator = small.copy(additionalPositionDraws = 1)
     val scenarios = generator.generateAll().toList()
 
     assertEquals(2 * 19_683L - 3, generator.scenarioCount)
@@ -109,13 +109,16 @@ class GridTrafficScenarioGeneratorTest {
     }
   }
 
-  /** Positions depend only on the seed and the index. */
+  /** Positions of a randomized draw depend only on the seed and the index. */
   @Test
   fun `the same seed gives the same scenarios and another seed different positions`() {
-    val indices = (0 until 200).map { it * 17_573L }
-    val first = indices.map { GridTrafficScenarioGenerator().scenarioAt(it) }
-    val second = indices.map { GridTrafficScenarioGenerator().scenarioAt(it) }
-    val otherSeed = indices.map { GridTrafficScenarioGenerator(seed = 2).scenarioAt(it) }
+    val generator = GridTrafficScenarioGenerator(additionalPositionDraws = 1)
+    // Indices of draw 1 (the configurations' randomized draw), spread across the configuration
+    // space.
+    val indices = (0 until 200).map { generator.configurationCount + it * 17_573L }
+    val first = indices.map { generator.scenarioAt(it) }
+    val second = indices.map { generator.scenarioAt(it) }
+    val otherSeed = indices.map { generator.copy(seed = 2).scenarioAt(it) }
 
     assertEquals(first, second)
     assertNotEquals(first.map { it?.id }, otherSeed.map { it?.id })
@@ -124,7 +127,7 @@ class GridTrafficScenarioGeneratorTest {
   /** Every draw of a configuration differs from the earlier draws. */
   @Test
   fun `the draws of a configuration differ`() {
-    val generator = GridTrafficScenarioGenerator(positionDraws = 3)
+    val generator = GridTrafficScenarioGenerator(additionalPositionDraws = 2)
     val random = Random(11)
     repeat(300) {
       val configuration = random.nextLong(generator.configurationCount)
@@ -137,12 +140,11 @@ class GridTrafficScenarioGeneratorTest {
     }
   }
 
-  /** Without variance, every vehicle stands at its cell centre. */
+  /** Without additional position draws, every vehicle stands at its cell centre. */
   @Test
-  fun `without variance every vehicle stands at its cell centre`() {
-    val generator = small.copy(variance = false)
+  fun `without additional position draws every vehicle stands at its cell centre`() {
     val centres = listOf(50.0f, 110.0f, 170.0f)
-    generator.generateAll().take(5_000).forEach { scenario ->
+    small.generateAll().take(5_000).forEach { scenario ->
       scenario.placements.forEach { assertEquals(centres[it.row], it.positionMeters) }
     }
   }
@@ -154,7 +156,7 @@ class GridTrafficScenarioGeneratorTest {
       GridTrafficScenarioGenerator(otherSpeedsKmh = listOf(70, 80))
     }
     assertFailsWith<IllegalArgumentException> {
-      GridTrafficScenarioGenerator(variance = false, positionDraws = 2)
+      GridTrafficScenarioGenerator(additionalPositionDraws = -1)
     }
     assertFailsWith<IllegalArgumentException> {
       GridTrafficScenarioGenerator(egoSpeedsKmh = listOf(80, 80))
@@ -170,8 +172,7 @@ class GridTrafficScenarioGeneratorTest {
                 "--egoSpeeds=90",
                 "--otherSpeeds=60,120",
                 "--types=60:CALM, 120:NORMAL",
-                "--positionDraws=2",
-                "--variance=true",
+                "--additionalPositionDraws=2",
                 "--minStartGap=5",
                 "--minStartTtc=3",
                 "--maxAttempts=50"))
@@ -180,7 +181,7 @@ class GridTrafficScenarioGeneratorTest {
             egoSpeedsKmh = listOf(90),
             otherSpeedsKmh = listOf(60, 120),
             typeBySpeedKmh = mapOf(60 to CALM, 120 to NORMAL),
-            positionDraws = 2,
+            additionalPositionDraws = 2,
             minStartGapMeters = 5.0,
             minStartTtcSeconds = 3.0,
             maxAttempts = 50),
@@ -206,9 +207,11 @@ class GridTrafficScenarioGeneratorTest {
   }
 
   /**
-   * Asserts that every vehicle of [scenario] lies in its cell on the 0.1 m grid and that
-   * consecutive vehicles on a lane keep [GridTrafficScenarioGenerator.minStartGapMeters] and
-   * [GridTrafficScenarioGenerator.minStartTtcSeconds].
+   * Asserts that every vehicle of [scenario] lies in its cell on the 0.1 m grid and, for a
+   * randomized draw (`positionDrawIndex > 0`), that consecutive vehicles on a lane keep
+   * [GridTrafficScenarioGenerator.minStartGapMeters] and
+   * [GridTrafficScenarioGenerator.minStartTtcSeconds]. Draw 0 always places every vehicle at its
+   * cell centre, so the start conditions do not apply to it.
    */
   private fun assertStartConditions(
       generator: GridTrafficScenarioGenerator,
@@ -224,6 +227,7 @@ class GridTrafficScenarioGeneratorTest {
       val tenths = spawn.positionMeters * 10
       assertTrue(abs(tenths - tenths.roundToInt()) < 1e-3, "$spawn not on the 0.1 m grid")
     }
+    if (scenario.positionDrawIndex == 0) return
     scenario.placements
         .groupBy { it.lane }
         .values
