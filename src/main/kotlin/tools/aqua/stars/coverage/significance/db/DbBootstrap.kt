@@ -36,6 +36,7 @@ import tools.aqua.stars.coverage.significance.db.tables.MetricStartingValidTSCIn
 import tools.aqua.stars.coverage.significance.db.tables.MetricTotalTickDifferenceTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantScenarioChunkJobsTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
+import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
 import tools.aqua.stars.coverage.significance.db.tables.TSCInstancesTable
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable
@@ -195,7 +196,8 @@ object DbBootstrap {
           DistinctMutantsTable,
           HighwayTrafficLongTailTable,
           DecisionTreeRunsTable,
-          DecisionTreeMutantSplitsTable)
+          DecisionTreeMutantSplitsTable,
+          ScenarioMutantOutcomesTable)
     }
   }
 

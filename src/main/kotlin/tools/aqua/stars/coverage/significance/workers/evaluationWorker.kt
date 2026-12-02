@@ -33,7 +33,7 @@ import tools.aqua.stars.coverage.significance.db.repositories.EvaluationRunsRepo
 import tools.aqua.stars.coverage.significance.db.repositories.MutantScenarioChunkJobsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.hooks.MaxSecondsEvaluationHook
-import tools.aqua.stars.coverage.significance.metrics.FailedMonitorsMetric
+import tools.aqua.stars.coverage.significance.metrics.ScenarioMutantOutcomeMetric
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.installParentDeathWatcher
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.startJavaProcess
 import tools.aqua.stars.coverage.significance.tscListToUseInProject
@@ -80,7 +80,7 @@ fun main(args: Array<String>) {
           MinTicksPerTickSequenceHook(1),
           MaxSecondsEvaluationHook(maxSeconds = MAX_LENGTH_OF_SCENARIO_IN_SECONDS.toInt()))
 
-      eval.registerMetricProviders(FailedMonitorsMetric())
+      eval.registerMetricProviders(ScenarioMutantOutcomeMetric())
 
       val libsumoDynamicDataCollector = LibsumoDynamicDataCollector()
       val tickSequences = mutableListOf<TickSequence<TimeStep>>()
