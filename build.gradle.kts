@@ -103,7 +103,8 @@ val buildMaterializedViews by
       description = "Builds materialized views."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.BuildMaterializedViewsKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.BuildMaterializedViewsKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional
@@ -118,7 +119,8 @@ val buildScenarioMutantOutcomes by
           "Builds scenario_mutant_outcomes (test-bed plan step A.1). Args: --scope=baseline|mutants|all."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.BuildScenarioMutantOutcomesKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.BuildScenarioMutantOutcomesKt")
       classpath = sourceSets.main.get().runtimeClasspath
     }
 
@@ -196,7 +198,7 @@ val runPostEvaluation by
       description = "Start the post evaluation process."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.PostEvaluationKt")
+      mainClass.set("tools.aqua.stars.coverage.significance.tickEvaluation.PostEvaluationKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional
@@ -209,7 +211,8 @@ val runBaselineNextTickDrawScenario by
       group = "application"
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunBaselineNextTickDrawScenarioKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunBaselineNextTickDrawScenarioKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       jvmArgs = listOf("-Xmx300g")
@@ -223,7 +226,7 @@ val runBaselineNextTickTimeToKillDrawScenario by
       dependsOn(tasks.run.get().taskDependencies)
 
       mainClass.set(
-          "tools.aqua.stars.coverage.significance.RunBaselineNextTickTimeToKillDrawScenarioKt")
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunBaselineNextTickTimeToKillDrawScenarioKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       jvmArgs = listOf("-Xmx300g")
@@ -236,7 +239,8 @@ val runDrawTicksWithDecisionTreeGrouping by
           "Sample individual ticks (uniform-random, DC-leaf round-robin, DC-leaf weighted, DC-leaf alternating) and measure distinct mutants killed per suite size, plus time-to-kill per mutant, plus the per-leaf significance data needed for the expected-vs-actual comparison - all scoped under run_<runId>/."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunDrawTicksWithDecisionTreeGroupingKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunDrawTicksWithDecisionTreeGroupingKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       jvmArgs = listOf("-Xmx480g")
@@ -249,7 +253,8 @@ val runAnalyzeDuplicateTicks by
           "Check metric_failed_monitors for duplicate ticks under decreasing rounding precision."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunAnalyzeDuplicateTicksKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunAnalyzeDuplicateTicksKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       jvmArgs = listOf("-Xmx400g")
@@ -262,7 +267,7 @@ val runTickReplay by
           "Replay recorded ticks in SUMO and let every mutant control the ego for one step, to compare next-tick behavior."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunTickReplayKt")
+      mainClass.set("tools.aqua.stars.coverage.significance.tickEvaluation.RunTickReplayKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       jvmArgs = listOf("-Xmx300g")
@@ -275,7 +280,8 @@ val runG0MutantCoverageReplay by
           "Coordinator: for every tick whose next tick was recorded as a G0 (Accidents) failure, spawns one worker process per available core to replay it with every known mutant (checking whether the original mutant still fails and whether other mutants additionally fail), then aggregates a summary."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunG0MutantCoverageReplayKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunG0MutantCoverageReplayKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional
@@ -289,7 +295,8 @@ val runG0DivergenceLeadTimeAnalysis by
           "Coordinator: for every tick whose next tick was recorded as a G0 (Accidents) failure, spawns one worker process per available core to sweep that tick's own original mutant backward through lead times (0.0, 0.1, 0.2s, ...) to find the lead time at which it stops reproducing the recorded failure, then aggregates a summary to help pick a lead-time threshold for runG0MutantCoverageReplay."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunG0DivergenceLeadTimeAnalysisKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunG0DivergenceLeadTimeAnalysisKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional
@@ -303,7 +310,8 @@ val runG0FullLeadTimeSweepAnalysis by
           "Coordinator: for every tick whose next tick was recorded as a G0 (Accidents) failure, spawns one worker process per available core to sweep that tick's own original mutant backward through every lead time all the way to the scenario start (not stopping at the first lead time that fails to reproduce), to find the minimum and maximum reproducing lead time and detect non-monotonic reproduction (the autopilot/mutants are state-based, so reproduction can plausibly turn back on at an even earlier lead time)."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunG0FullLeadTimeSweepAnalysisKt")
+      mainClass.set(
+          "tools.aqua.stars.coverage.significance.tickEvaluation.RunG0FullLeadTimeSweepAnalysisKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional
@@ -317,7 +325,7 @@ val runReplayDiagnostics by
           "Coordinator: diagnoses (1) whether replaying/reconstructing a simulation from a recorded tick is actually deterministic, via a double-run diff over a small, broad sample of ticks across mutants, and (2) why resuming from a later tick is often not possible, by re-aggregating the existing runG0FullLeadTimeSweepAnalysis detail files for free. Writes one Markdown report tying both findings together."
       dependsOn(tasks.run.get().taskDependencies)
 
-      mainClass.set("tools.aqua.stars.coverage.significance.RunReplayDiagnosticsKt")
+      mainClass.set("tools.aqua.stars.coverage.significance.tickEvaluation.RunReplayDiagnosticsKt")
       classpath = sourceSets.main.get().runtimeClasspath
 
       // optional

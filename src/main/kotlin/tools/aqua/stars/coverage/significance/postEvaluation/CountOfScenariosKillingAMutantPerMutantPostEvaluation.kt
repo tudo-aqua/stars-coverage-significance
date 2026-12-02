@@ -21,8 +21,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.distinctMutantIds
-import tools.aqua.stars.coverage.significance.mutantFailuresFiltered
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantIds
+import tools.aqua.stars.coverage.significance.tickEvaluation.mutantFailuresFiltered
 
 /** Counts the number of scenarios killing a mutant per mutant. */
 object CountOfScenariosKillingAMutantPerMutantPostEvaluation {

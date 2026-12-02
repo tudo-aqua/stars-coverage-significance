@@ -17,7 +17,7 @@
 
 package tools.aqua.stars.coverage.significance.postEvaluation
 
-import tools.aqua.stars.coverage.significance.distinctMutantFailuresFiltered
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantFailuresFiltered
 
 /** Checks for redundant monitors. */
 object RedundantMonitorPostEvaluation {

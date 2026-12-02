@@ -21,10 +21,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.distinctMutantFailuresFiltered
-import tools.aqua.stars.coverage.significance.longtailDistribution
 import tools.aqua.stars.coverage.significance.postEvaluation.dataclasses.MutantId
 import tools.aqua.stars.coverage.significance.postEvaluation.dataclasses.ScenarioInstanceId
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantFailuresFiltered
+import tools.aqua.stars.coverage.significance.tickEvaluation.longtailDistribution
 
 /** Cross-table of scenarios and monitors. */
 object ScenarioByMonitorCrossTable {

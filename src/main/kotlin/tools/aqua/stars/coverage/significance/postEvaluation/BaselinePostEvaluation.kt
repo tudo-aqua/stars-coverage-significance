@@ -22,12 +22,12 @@ import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.random.Random
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.REPETITIONS
-import tools.aqua.stars.coverage.significance.TEST_SUITE_SIZE
-import tools.aqua.stars.coverage.significance.distinctMutantIds
-import tools.aqua.stars.coverage.significance.failedMonitorMapping
-import tools.aqua.stars.coverage.significance.longtailDistribution
 import tools.aqua.stars.coverage.significance.postEvaluation.dataclasses.ScenarioInstanceFailures
+import tools.aqua.stars.coverage.significance.tickEvaluation.REPETITIONS
+import tools.aqua.stars.coverage.significance.tickEvaluation.TEST_SUITE_SIZE
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantIds
+import tools.aqua.stars.coverage.significance.tickEvaluation.failedMonitorMapping
+import tools.aqua.stars.coverage.significance.tickEvaluation.longtailDistribution
 
 /**
  * Object responsible for performing post-evaluation of baseline data, particularly focusing on the

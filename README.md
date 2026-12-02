@@ -283,7 +283,7 @@ docker run stars-evaluation:latest ./gradlew --no-daemon runDrawTicksWithDecisio
 
 `RunAnalyzeDuplicateTicks.kt` checks how many ticks in `metric_failed_monitors` are duplicates of each other, where two ticks count as "the same" when the ego vehicle's spatial relation to its neighbours (relative bumper-to-bumper distances), the ego and neighbour speeds, and the ego and neighbour accelerations all match — see `MetricFailedMonitorsTable.buildDuplicateTickCompareColumns`. Since these values are floats, the compared columns are rounded to a decreasing number of decimal places (exact, then 6 decimals down to 0) and duplicate counts are reported at each level. Writes `postEvaluation/duplicate_ticks/duplicate_tick_groups.json` containing every group (member row IDs + rounded values) per precision level plus a summary.
 
-This is a Kotlin reimplementation of `scripts/analyze_duplicate_ticks.py`, which kept getting silently killed on the server (almost certainly the OS OOM killer): it materialized every group at every precision level as a Python dict before serializing, multiplying per-row memory overhead by the number of precision levels. The Kotlin version processes one precision level at a time, streaming each level's groups straight to the output file and discarding them before moving to the next, so peak memory doesn't grow with the number of precision levels — use this for full-scale/server runs.
+This is a Kotlin reimplementation of `scripts/tick_evaluation/analyze_duplicate_ticks.py`, which kept getting silently killed on the server (almost certainly the OS OOM killer): it materialized every group at every precision level as a Python dict before serializing, multiplying per-row memory overhead by the number of precision levels. The Kotlin version processes one precision level at a time, streaming each level's groups straight to the output file and discarding them before moving to the next, so peak memory doesn't grow with the number of precision levels — use this for full-scale/server runs.
 
 ```bash
 docker run stars-evaluation:latest ./gradlew --no-daemon runAnalyzeDuplicateTicks
@@ -293,7 +293,7 @@ docker run stars-evaluation:latest ./gradlew --no-daemon runAnalyzeDuplicateTick
 
 `RunTickReplay.kt` takes a comma-separated list of `metric_failed_monitors.id` values, reconstructs each tick's local traffic scene in a fresh SUMO/libsumo simulation, and lets every known mutant separately take control of the ego vehicle for exactly one simulated step, to compare what each mutant actually does when faced with that exact scene.
 
-Every vehicle recorded present at the tick is placed at its own recorded position/speed/acceleration/type, read from the `all_vehicles_json_deflate` column (`metric_failed_monitors`, a non-nullable, compressed JSON array of `TickVehicleSnapshot` populated by `FailedMonitorsMetric` for every tick written by the live evaluation pipeline) rather than from the 6 nearest-neighbour `surrounding*` columns — a vehicle "blocked" from being nearest (e.g. two cars ahead in the same lane) used to be silently missing from the reconstruction. See `tools.aqua.stars.data.sumo.libSumo.computeReplayPlacements` for the placement logic and `LibsumoDynamicDataCollector.replayFromTickForDuration` (with `stepCount = 1`) for the one-step replay itself.
+Every vehicle recorded present at the tick is placed at its own recorded position/speed/acceleration/type, read from the `all_vehicles_json_deflate` column (`metric_failed_monitors`, a non-nullable, compressed JSON array of `TickVehicleSnapshot` populated by `FailedMonitorsMetric` for every tick written by the live evaluation pipeline) rather than from the 6 nearest-neighbour `surrounding*` columns — a vehicle "blocked" from being nearest (e.g. two cars ahead in the same lane) used to be silently missing from the reconstruction. See `tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.computeReplayPlacements` for the placement logic and `tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayTickForMutant` for the one-step replay itself.
 
 Scope: this reports the mutant's maneuver command, the resulting next-tick kinematics, and whether a collision occurs. It does **not** re-evaluate TSC monitors (G0–G4/I1/I2) — that requires the full `TSCEvaluation` framework running across a longer window of ticks.
 
@@ -366,17 +366,17 @@ pip install matplotlib numpy pandas scipy lightgbm polars connectorx graphviz ps
 
 ---
 
-### `scripts/all_vehicles_json_codec.py` — Decode `all_vehicles_json_deflate`
+### `scripts/tick_evaluation/all_vehicles_json_codec.py` — Decode `all_vehicles_json_deflate`
 
 `metric_failed_monitors.all_vehicles_json_deflate` stores each tick's vehicle JSON compressed (a format-version byte, then raw DEFLATE with a preset dictionary; see `AllVehiclesJsonCompression.kt`), which cuts it to roughly a fifth of its size. This script decodes such a value, either as a library (`decompress(value)`) or from the command line with a value copied from `psql`:
 
 ```bash
-python3 scripts/all_vehicles_json_codec.py '\x01ad9441...'
+python3 scripts/tick_evaluation/all_vehicles_json_codec.py '\x01ad9441...'
 ```
 
 ---
 
-### `scripts/export_parquet.py` — Export PostgreSQL table to Parquet
+### `scripts/tick_evaluation/export_parquet.py` — Export PostgreSQL table to Parquet
 
 Exports the `metric_failed_monitors` table from PostgreSQL to a Parquet file using parallel reads via [connectorx](https://github.com/sfu-db/connector-x). On a server with many cores this is significantly faster than a single-threaded CSV export.
 
@@ -387,15 +387,15 @@ Excludes the `all_vehicles_json_deflate` column by default — it's the single h
 | `--uri` | *(required)* | PostgreSQL connection URI: `postgresql://user:pass@host:port/db` |
 | `--output` | `metric_failed_monitors.parquet` | Output Parquet file path |
 | `--partitions` | `96` | Number of parallel read partitions; set to match available CPU cores |
-| `--include-all-vehicles-json` | off | Include the `all_vehicles_json_deflate` column anyway (compressed bytes; decode a value with `scripts/all_vehicles_json_codec.py`) |
+| `--include-all-vehicles-json` | off | Include the `all_vehicles_json_deflate` column anyway (compressed bytes; decode a value with `scripts/tick_evaluation/all_vehicles_json_codec.py`) |
 
 ```bash
-python3 scripts/export_parquet.py \
+python3 scripts/tick_evaluation/export_parquet.py \
   --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:5432/stars \
   --output metric_failed_monitors.parquet
 
 # Fewer partitions on a smaller machine
-python3 scripts/export_parquet.py \
+python3 scripts/tick_evaluation/export_parquet.py \
   --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:5432/stars \
   --output metric_failed_monitors.parquet \
   --partitions 4
@@ -403,7 +403,7 @@ python3 scripts/export_parquet.py \
 
 ---
 
-### `scripts/decision_tree_g0.py` — Decision tree classifier for `next_tick_monitor_g0_Accidents_failed`
+### `scripts/tick_evaluation/decision_tree_g0.py` — Decision tree classifier for `next_tick_monitor_g0_Accidents_failed`
 
 Trains a single LightGBM decision tree that predicts whether the G0 (Accidents) monitor will fail in the next tick, using ego maneuver, ego kinematics, and surrounding vehicle distances as features. Reads the Parquet file produced by `export_parquet.py`. Hyperparameters (number of leaves, max depth, min split gain, min samples per leaf) are tuned automatically via Optuna — no manual values required. Each trial fits and scores on the entire training set (no cross-validation split), so hyperparameter search always learns from all available rows. Current-tick monitor states are never used as input features — only `next_tick_monitor_g0_Accidents_failed` (the prediction target) is derived from them — to avoid leaking the current-tick value of the monitor being predicted one tick ahead.
 
@@ -451,10 +451,10 @@ All feature groups are enabled by default. Disable any group with `--no-<group>`
 
 ```bash
 # Basic run — all feature groups, no DB write (50 Optuna trials for tuning)
-python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet --output tree.dot
+python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet --output tree.dot
 
 # More thorough tuning with 200 trials
-python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
+python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet \
   --n-trials 200 \
   --no-ego-maneuver \
   --no-ego-accel \
@@ -470,7 +470,7 @@ python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
 
 # Train/test split: 80 % of mutants for training, rest for evaluation
 # Run is recorded in the DB; run_<id>.dot and run_<id>.log are written automatically
-python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
+python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet \
   --train-fraction 0.8 \
   --seed 42 \
   --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:6432/stars \
@@ -478,7 +478,7 @@ python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
   --out-dir /results/runs
 
 # Focus on time gaps only — disable raw distances and per-neighbour kinematics
-python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
+python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet \
   --train-fraction 0.5 \
   --seed 4 \
   --no-ego-maneuver \
@@ -495,7 +495,7 @@ dot -Tpng run_42.dot -o run_42.png
 # Train one decision tree per mutant-operator category (see "Mutant category lists" above),
 # one after another in a single invocation — each --uri call records its own run in the DB,
 # so afterwards you have two separate decision_tree_runs rows/DOT files/logs to compare.
-python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
+python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet \
   --n-trials 200 \
   --no-ego-maneuver \
   --no-ego-accel \
@@ -508,7 +508,7 @@ python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
   --db-workers 48 \
   --mutant-numbers 1,10,11,12,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125 \
   --out-dir /results/runs \
-&& python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
+&& python3 -u scripts/tick_evaluation/decision_tree_g0.py metric_failed_monitors.parquet \
   --n-trials 200 \
   --no-ego-maneuver \
   --no-ego-accel \
@@ -525,7 +525,7 @@ python3 -u scripts/decision_tree_g0.py metric_failed_monitors.parquet \
 
 ---
 
-### `scripts/analyze_duplicate_ticks.py` — Analyze duplicate ticks in `metric_failed_monitors`
+### `scripts/tick_evaluation/analyze_duplicate_ticks.py` — Analyze duplicate ticks in `metric_failed_monitors`
 
 > **On the full server-scale table, prefer `runAnalyzeDuplicateTicks`** (see [Run the duplicate-tick analysis](#run-the-duplicate-tick-analysis)) — this script was observed getting silently killed on the server (no error, just terminated), almost certainly by the OS OOM killer, because it materializes every group at every precision level as a Python dict before writing JSON. It's still fine for smaller/local Parquet files.
 
@@ -538,10 +538,10 @@ Checks how many ticks in `metric_failed_monitors` are duplicates of each other, 
 | `--json-output` | `duplicate_tick_groups.json` | Path to write every group (row IDs + rounded values) per precision level as JSON |
 
 ```bash
-python3 scripts/analyze_duplicate_ticks.py --parquet metric_failed_monitors.parquet \
+python3 scripts/tick_evaluation/analyze_duplicate_ticks.py --parquet metric_failed_monitors.parquet \
   --json-output duplicate_tick_groups.json
 
-python3 scripts/analyze_duplicate_ticks.py \
+python3 scripts/tick_evaluation/analyze_duplicate_ticks.py \
   --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:5432/stars \
   --json-output duplicate_tick_groups.json
 ```

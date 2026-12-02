@@ -21,7 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.distinctMutantFailuresFiltered
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantFailuresFiltered
 
 /** Counts the number of mutants killed per monitor. */
 object CountOfMutantsKilledPerMonitor {

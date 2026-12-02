@@ -21,7 +21,7 @@ import kotlin.collections.forEach
 import kotlin.collections.groupBy
 import tools.aqua.stars.core.utils.getPlot
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.mutantFailuresFromDB
+import tools.aqua.stars.coverage.significance.tickEvaluation.mutantFailuresFromDB
 import tools.aqua.stars.coverage.significance.utils.plotDataAsBarChart
 
 /** Statistical analysis of the long-tail distribution. */

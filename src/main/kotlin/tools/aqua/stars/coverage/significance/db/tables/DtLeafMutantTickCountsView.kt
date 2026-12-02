@@ -62,7 +62,7 @@ data class DtLeafMutantFailureCount(
  * a full copy of the tick ids for every run — although every consumer only needed these counts.
  *
  * The view is created or refreshed by
- * [tools.aqua.stars.coverage.significance.db.DbBootstrap.buildMaterializedViews].
+ * [tools.aqua.stars.coverage.significance.tickEvaluation.TickEvaluationDbBootstrap.buildMaterializedViews].
  */
 object DtLeafMutantTickCountsView : Table("dt_leaf_mutant_tick_counts") {
 

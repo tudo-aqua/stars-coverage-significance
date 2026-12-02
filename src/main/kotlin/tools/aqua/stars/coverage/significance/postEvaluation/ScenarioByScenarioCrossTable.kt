@@ -25,8 +25,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.distinctMutantFailuresFiltered
-import tools.aqua.stars.coverage.significance.scenarioIds
+import tools.aqua.stars.coverage.significance.tickEvaluation.distinctMutantFailuresFiltered
+import tools.aqua.stars.coverage.significance.tickEvaluation.scenarioIds
 import tools.aqua.stars.coverage.significance.utils.ConsoleProgress
 
 /**

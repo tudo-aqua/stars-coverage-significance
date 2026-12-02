@@ -30,7 +30,6 @@ import tools.aqua.stars.coverage.significance.FCD_DIR
 import tools.aqua.stars.coverage.significance.FCD_REPLAY_FILE_NAME
 import tools.aqua.stars.coverage.significance.NETWORK_FILE_NAME
 import tools.aqua.stars.coverage.significance.TAKE_ONLY_TICKS_AT_X_MILLIS
-import tools.aqua.stars.coverage.significance.db.dataclasses.MetricFailedMonitorsEntry
 import tools.aqua.stars.coverage.significance.db.dataclasses.ScenarioStartingConfigurationEntry
 import tools.aqua.stars.coverage.significance.db.repositories.MutantsRepository
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.GeneratedScenario
@@ -84,17 +83,27 @@ class LibsumoDynamicDataCollector(
      * Max speed (m/s) assigned to the "mutant" vType (a copy of `DEFAULT_VEHTYPE`) ego is placed
      * with. `vehicle.add`'s `departSpeed` is rejected outright if it exceeds the vType's max speed
      * — `DEFAULT_VEHTYPE`'s own built-in default isn't generous enough for every recorded ego speed
-     * a lead-time replay (see [replayFromTickForDuration]) can encounter, since it now visits many
-     * more ticks across a scenario's timeline than a single-step replay ever did, including
-     * whatever peak speed some mutant's autopilot commanded at any point. Harmless to set high:
-     * `setSpeedMode(egoId, 0)` (called right after placement) already disables SUMO's own speed
-     * enforcement for ego during the actual simulation, so this only affects the one-time insertion
-     * check, never the driven physics.
+     * a lead-time replay (see
+     * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration])
+     * can encounter, since it now visits many more ticks across a scenario's timeline than a
+     * single-step replay ever did, including whatever peak speed some mutant's autopilot commanded
+     * at any point. Harmless to set high: `setSpeedMode(egoId, 0)` (called right after placement)
+     * already disables SUMO's own speed enforcement for ego during the actual simulation, so this
+     * only affects the one-time insertion check, never the driven physics.
+     *
+     * Internal (not private): also used from
+     * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration],
+     * the relocated old-pipeline-only extension function.
      */
-    private const val MUTANT_MAX_SPEED_MPS = 100.0
+    internal const val MUTANT_MAX_SPEED_MPS = 100.0
 
-    /** SUMO vType of the ego, a copy of `DEFAULT_VEHTYPE` with [MUTANT_MAX_SPEED_MPS]. */
-    private const val MUTANT_TYPE_ID = "mutant"
+    /**
+     * SUMO vType of the ego, a copy of `DEFAULT_VEHTYPE` with [MUTANT_MAX_SPEED_MPS].
+     *
+     * Internal (not private): also used from
+     * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration].
+     */
+    internal const val MUTANT_TYPE_ID = "mutant"
   }
 
   /**
@@ -114,8 +123,9 @@ class LibsumoDynamicDataCollector(
    * The very first returned [TimeStep] (`tickTimeMillis == 0`) is the force-placed scene itself,
    * captured before any [Simulation.step] — every subsequent [TimeStep] is captured after a step,
    * as before. This gives every scenario a real t=0 anchor (e.g. for
-   * [tools.aqua.stars.coverage.significance.postEvaluation.LeadTimeReplay] to lead-time back to),
-   * instead of the earliest available tick always being one step (100ms) after actual insertion.
+   * [tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.LeadTimeReplay] to
+   * lead-time back to), instead of the earliest available tick always being one step (100ms) after
+   * actual insertion.
    *
    * @param runId Run identifier.
    * @param scenario Database entry of the scenario to run.
@@ -215,119 +225,16 @@ class LibsumoDynamicDataCollector(
   }
 
   /**
-   * Reconstructs [startTick]'s full traffic scene (every vehicle recorded in
-   * [MetricFailedMonitorsEntry.allVehiclesJson], placed via [computeReplayPlacements] at each
-   * vehicle's own recorded position/speed/acceleration/type) in a fresh simulation and lets
-   * [mutantId] control the ego continuously for up to [stepCount] simulated steps — re-deciding a
-   * maneuver every step, exactly like [runGeneratedScenario]'s loop — stopping early if a collision
-   * ends the run or the ego leaves the simulation. Each step is captured via the shared
-   * [getCurrentTimeStep].
-   *
-   * With `stepCount = 1` this answers what the mutant would do faced with exactly the recorded
-   * scene. Longer windows exist to test whether giving a mutant more lead time *before* a recorded
-   * near-miss/accident tick — i.e. starting the reconstruction from an earlier tick and stepping
-   * forward through to (and one past) the original tick's moment — is enough for it to avoid a
-   * failure that a single-step replay from the critical moment itself reports as unavoidable. A
-   * single-step SUMO lane-change decision from a freshly-placed vehicle can't reproduce what a
-   * background vehicle would do given a real run-up (see `G0MutantCoverageReplayAnalysis`'s "lead
-   * time" docs for the full reasoning) — this makes that run-up actually happen in the replay too.
-   *
-   * @param runId Run identifier to tag the resulting [TimeStep]s with.
-   * @param startTick The recorded tick to reconstruct and start stepping forward from — normally an
-   *   earlier tick than the one actually being investigated, found by the caller.
-   * @param scenario The scenario starting configuration [startTick] belongs to.
-   * @param mutantId Id of the mutant which should control the ego for every step.
-   * @param stepCount Number of simulation steps to run; the mutant re-decides a maneuver on each.
-   * @return The resulting [TimeStep]s, one per completed step, in order. Shorter than [stepCount]
-   *   if a collision ends the run early or the ego leaves the simulation; empty if the ego wasn't
-   *   present immediately after placement.
-   */
-  fun replayFromTickForDuration(
-      runId: Int,
-      startTick: MetricFailedMonitorsEntry,
-      scenario: ScenarioStartingConfigurationEntry,
-      mutantId: Int,
-      stepCount: Int,
-  ): List<TimeStep> {
-    val routeId = "r_replay_${startTick.id}_$stepCount"
-    reloadSimulationWithRoute(routeId)
-
-    // Sorted by vehicle id, matching runGeneratedScenario's own insertion order — see that
-    // function's matching comment for why insertion order matters (SUMO's shared per-step RNG
-    // stream). Vehicle id is the one ordering key that's both deterministic and actually preserved
-    // in a recorded tick (TickVehicleSnapshot.id / ReplayPlacement.vehId), unlike the live run's
-    // (row, lane, position).
-    val replayPlacements = computeReplayPlacements(startTick).sortedBy { it.vehId }
-    val egoId = replayPlacements.first { it.isEgo }.vehId
-    SumoVehicleType.copy("DEFAULT_VEHTYPE", MUTANT_TYPE_ID)
-    SumoVehicleType.setMaxSpeed(MUTANT_TYPE_ID, MUTANT_MAX_SPEED_MPS)
-
-    // A recorded tick holds speeds but not the vehicles' own maximum speeds; those follow from the
-    // start speeds in the scenario, under the same vehicle ids.
-    val maxSpeedByVehicleId = placementSpecsOf(scenario).associate { it.vehId to it.maxSpeedMps }
-    val placementSpecs =
-        replayPlacements.map { rp ->
-          PlacementSpec(
-              vehId = rp.vehId,
-              typeId = if (rp.isEgo) MUTANT_TYPE_ID else rp.vehicleType,
-              laneIndex = rp.laneIndex,
-              positionMeters = rp.positionMeters,
-              speedMps = rp.speedMps,
-              maxSpeedMps = maxSpeedByVehicleId[rp.vehId],
-          )
-        }
-
-    val insertionOrderedSpecs = placementSpecs.sortedBy { it.vehId }
-
-    addVehicles(insertionOrderedSpecs, routeId)
-    forcePlaceVehicles(placementSpecs)
-
-    val ticks = mutableListOf<TimeStep>()
-
-    val placementTick =
-        getCurrentTimeStep(
-            runId, scenario.id, egoId, mutantId, scenario, ticks, null, startTick.tick)
-
-    if (placementTick != null) ticks += placementTick
-
-    SumoVehicle.setSpeedMode(egoId, 0)
-    SumoVehicle.setLaneChangeMode(egoId, 0)
-
-    if (!checkEgoExistence(egoId)) {
-      Simulation.close()
-      return emptyList()
-    }
-
-    val mutantEntry = MutantsRepository.getById(mutantId)
-    checkNotNull(mutantEntry) { "No mutant found for id=$mutantId" }
-    val mutant = AutopilotMutants.create(mutantEntry.mutantNumber)
-
-    for (step in 1..stepCount) {
-      Simulation.step()
-
-      if (!checkEgoExistence(egoId)) break
-
-      val egoManeuver = mutant.controlTick(egoId)
-
-      val timeStep =
-          getCurrentTimeStep(
-              runId, scenario.id, egoId, mutantId, scenario, ticks, egoManeuver, startTick.tick)
-              ?: break
-      ticks += timeStep
-      if (timeStep.collisionsInTick.isNotEmpty()) break
-    }
-
-    Simulation.close()
-    return ticks
-  }
-
-  /**
    * Reloads a fresh simulation from the network/vType files and adds a single [routeId].
+   *
+   * Internal (not private): also used from
+   * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration],
+   * the relocated old-pipeline-only extension function.
    *
    * @param writeFCDReplayFile Whether to additionally enable FCD (floating car data) trace output
    *   to `$FCD_DIR/$FCD_REPLAY_FILE_NAME` — see [runGeneratedScenario]'s matching parameter.
    */
-  private fun reloadSimulationWithRoute(routeId: String, writeFCDReplayFile: Boolean = false) {
+  internal fun reloadSimulationWithRoute(routeId: String, writeFCDReplayFile: Boolean = false) {
     Simulation.preloadLibraries()
 
     val baseArgs =
@@ -362,13 +269,17 @@ class LibsumoDynamicDataCollector(
   /**
    * One vehicle to be added ([addVehicles]) and force-placed ([forcePlaceVehicles]).
    *
+   * Internal (not private): also used from
+   * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration],
+   * the relocated old-pipeline-only extension function.
+   *
    * @property speedMps Speed to insert the vehicle at (`vehicle.add`'s `departSpeed`) and to
    *   re-apply after force-placement (see [forcePlaceVehicles]) — the single speed value actually
    *   used for this vehicle.
    * @property maxSpeedMps The vehicle's own maximum speed, set after force-placement, or `null` to
    *   keep the vType's maximum speed.
    */
-  private data class PlacementSpec(
+  internal data class PlacementSpec(
       val vehId: String,
       val typeId: String,
       val laneIndex: Int,
@@ -379,10 +290,14 @@ class LibsumoDynamicDataCollector(
 
   /**
    * Placement of every vehicle of [scenario]. Vehicle ids are assigned per type label in row, lane
-   * and position order; [replayFromTickForDuration] finds the vehicles of a recorded tick under the
-   * same ids.
+   * and position order; a recorded tick's vehicles are found under the same ids.
+   *
+   * Internal (not private): also used from
+   * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration]
+   * to look up each background vehicle's own configured max speed (a recorded tick holds speeds but
+   * not max speeds).
    */
-  private fun placementSpecsOf(scenario: ScenarioStartingConfigurationEntry): List<PlacementSpec> =
+  internal fun placementSpecsOf(scenario: ScenarioStartingConfigurationEntry): List<PlacementSpec> =
       scenario
           .toGeneratedScenario()
           .placements
@@ -404,7 +319,7 @@ class LibsumoDynamicDataCollector(
    * before any [forcePlaceVehicles] call — interleaving add/moveTo per vehicle instead of doing all
    * adds first was observed to leave vehicleType parameters incorrectly applied.
    */
-  private fun addVehicles(placements: List<PlacementSpec>, routeId: String) {
+  internal fun addVehicles(placements: List<PlacementSpec>, routeId: String) {
     for (p in placements) {
       SumoVehicle.add(
           p.vehId,
@@ -424,7 +339,7 @@ class LibsumoDynamicDataCollector(
    * established at insertion, so without this explicit `vehicle.setSpeed` call every vehicle
    * silently ends up at SUMO's own default speed instead of the requested one.
    */
-  private fun forcePlaceVehicles(placements: List<PlacementSpec>) {
+  internal fun forcePlaceVehicles(placements: List<PlacementSpec>) {
     for (p in placements) {
       SumoVehicle.moveTo(p.vehId, "highway_${p.laneIndex}", p.positionMeters)
       p.maxSpeedMps?.let { SumoVehicle.setMaxSpeed(p.vehId, it) }
@@ -437,7 +352,7 @@ class LibsumoDynamicDataCollector(
     return egoId in vehIds
   }
 
-  private fun getCurrentTimeStep(
+  internal fun getCurrentTimeStep(
       runId: Int,
       scenarioConfigId: Int?,
       egoId: String,

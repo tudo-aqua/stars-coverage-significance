@@ -17,6 +17,8 @@
 
 package tools.aqua.stars.coverage.significance.postEvaluation.dataclasses
 
+import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.dataclasses.MutantFailures
+
 /**
  * Data class for storing a scenario instance failure.
  *

@@ -24,7 +24,9 @@ import tools.aqua.stars.coverage.significance.db.DbBootstrap
 import tools.aqua.stars.coverage.significance.db.dataclasses.DistinctMutantEntry
 import tools.aqua.stars.coverage.significance.db.db
 import tools.aqua.stars.coverage.significance.db.repositories.DistinctMutantsRepository
-import tools.aqua.stars.coverage.significance.postEvaluation.dataclasses.MutantFailure
+import tools.aqua.stars.coverage.significance.tickEvaluation.mutantFailuresFromDB
+import tools.aqua.stars.coverage.significance.tickEvaluation.mutantIds
+import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.dataclasses.MutantFailure
 
 /** Filters mutants that are behavioral equivalent and writes the results back to the database. */
 fun main() {

@@ -25,6 +25,7 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
+import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.ScenarioMutantOutcomes
 
 /**
  * One `min*` column of [ScenarioMutantOutcomesTable] used as an oracle input.
