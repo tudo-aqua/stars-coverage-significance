@@ -25,6 +25,21 @@ import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TickUnitMilliseconds
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TimeStep
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.Vehicle
 
+/**
+ * TSC with a single leaf and no monitors, for evaluation runs where
+ * [tools.aqua.stars.core.evaluation.TSCEvaluation] is only used to drive the tick loop for a
+ * [tools.aqua.stars.core.metrics.providers.TickMetricProvider] that reads raw tick data and never
+ * consults the resulting [tools.aqua.stars.core.tsc.instance.TSCInstance].
+ * `TSCEvaluation.evaluateTick` evaluates every TSC in its list on every tick unconditionally
+ * (including all monitors), regardless of whether any registered metric provider uses the result,
+ * so passing one of the real TSCs there would pay for monitor and condition-tree evaluation whose
+ * output is discarded.
+ */
+fun trivialTsc() =
+    tsc<Vehicle, TimeStep, TickUnitMilliseconds, TickDifferenceMilliseconds>("Trivial TSC") {
+      leaf("Root") {}
+    }
+
 /** TSC for the TTC Highway. */
 fun tsc() =
     tsc<Vehicle, TimeStep, TickUnitMilliseconds, TickDifferenceMilliseconds>("TTC Highway TSC") {

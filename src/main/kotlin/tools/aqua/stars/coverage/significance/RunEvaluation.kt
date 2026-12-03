@@ -23,13 +23,13 @@ import tools.aqua.stars.coverage.significance.process.NamedProcess
 import tools.aqua.stars.coverage.significance.process.ProcessGroupRunner
 import tools.aqua.stars.coverage.significance.workers.startEvaluationWorkerProcess
 
-@Suppress("ThrowingExceptionInMain")
 /**
  * Main entry point for running evaluation workers in parallel.
  *
  * @param args Command line arguments. Supports: --bufferProcessors=<number> : Number of processors
  *   to reserve for buffering (default: 0).
  */
+@Suppress("ThrowingExceptionInMain")
 fun main(args: Array<String>) {
   val bufferProcessors = parseIntArg(args, "--bufferProcessors", 0).coerceAtLeast(0)
   val parallelism = (Runtime.getRuntime().availableProcessors() - bufferProcessors).coerceAtLeast(1)

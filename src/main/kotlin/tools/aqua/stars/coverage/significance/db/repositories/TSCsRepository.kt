@@ -26,8 +26,8 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.dataclasses.TSCEntry
 import tools.aqua.stars.coverage.significance.db.db
-import tools.aqua.stars.coverage.significance.db.tables.MetricStartingValidTSCInstancesTable.createdAt
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable
+import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.createdAt
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.possibleTSCInstancesCount
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.tscJson
 

@@ -17,14 +17,11 @@
 
 package tools.aqua.stars.coverage.significance
 
-import kotlin.collections.map
 import tools.aqua.stars.core.tsc.TSC
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
 import tools.aqua.stars.coverage.significance.db.dataclasses.TSCInstanceEntry
 import tools.aqua.stars.coverage.significance.db.db
-import tools.aqua.stars.coverage.significance.db.repositories.MetricStartingValidTSCInstancesRepository
 import tools.aqua.stars.coverage.significance.db.repositories.MutantsRepository
-import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.db.repositories.TSCInstancesRepository
 import tools.aqua.stars.coverage.significance.db.repositories.TSCsRepository
 import tools.aqua.stars.coverage.significance.db.seed.MutantGenerator
@@ -32,18 +29,17 @@ import tools.aqua.stars.coverage.significance.gridTrafficGenerator.DEFAULT_SEED_
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.GridTrafficScenarioGenerator
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.printGridTrafficScenarioStatistics
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.seedGridTrafficScenarios
-import tools.aqua.stars.coverage.significance.process.NamedProcess
-import tools.aqua.stars.coverage.significance.process.ProcessGroupRunner
 import tools.aqua.stars.coverage.significance.tsc.tsc
+import tools.aqua.stars.coverage.significance.tsc.tscWithStaticDistances
+import tools.aqua.stars.coverage.significance.tsc.tscWithoutCriticalSituations
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 import tools.aqua.stars.coverage.significance.utils.ConsoleProgress
 import tools.aqua.stars.coverage.significance.utils.getJsonString
 import tools.aqua.stars.coverage.significance.utils.toTSCEntry
-import tools.aqua.stars.coverage.significance.workers.startStartingValidTSCInstancesWorkerProcess
 import tools.aqua.stars.sumo.mutants.AutopilotMutants
 
 /** Seeds the database with the TSC and mutants used in the project. */
-val tscListToUseInProject = listOf(tsc())
+val tscListToUseInProject = listOf(tsc(), tscWithStaticDistances(), tscWithoutCriticalSituations())
 
 /**
  * Seed and precompute necessary data for coverage significance evaluation.
@@ -62,7 +58,7 @@ fun main(args: Array<String>) {
 
   DbBootstrap.connectAndCreateSchema()
 
-  // Add TSC to db
+  // Add TSCs to db
   tscListToUseInProject.forEach { tsc ->
     val tscId = TSCsRepository.upsertAndGetId(entry = tsc.toTSCEntry())
     insertAllTSCInstance(tsc, tscId)
@@ -73,9 +69,6 @@ fun main(args: Array<String>) {
 
   // Seed mutants
   seedMutants(seedBaseLine = true, seedMutants = true)
-
-  // Precompute scenario-only metric once
-  //  runStartingValidTSCInstancesEvaluation(parallelism = parallelism - 2, tscId = tscId)
 }
 
 /**
@@ -146,59 +139,4 @@ private fun insertAllTSCInstance(tsc: TSC<*, *, *, *>, tscId: Int) = db {
             humanReadableString = tscInstance.toString()))
   }
   println("Finished inserting TSCInstances.")
-}
-
-/**
- * Runs the evaluation of starting valid TSC instances in parallel.
- *
- * @param parallelism Number of parallel workers to use.
- * @param tscId The database ID of the TSC for which to evaluate starting valid TSC instances.
- */
-private fun runStartingValidTSCInstancesEvaluation(parallelism: Int, tscId: Int) {
-  println("Precomputing starting valid TSC instances...")
-  val maxSeq = ScenarioStartingConfigurationRepository.getMaxSequenceNumber()
-  if (maxSeq <= 0L) {
-    println("No scenarios found; skipping premetric phase.")
-    return
-  }
-
-  val existingStartingValidTSCInstances: Long =
-      MetricStartingValidTSCInstancesRepository.countByTSC(tscId)
-
-  if (existingStartingValidTSCInstances == maxSeq) {
-    println(
-        "All starting valid TSC instances for TSC ${tscId }} already exist; skipping calculation.")
-    return
-  }
-
-  MetricStartingValidTSCInstancesRepository.clearTSCEntries(tscId)
-
-  val workerCount = minOf(parallelism.coerceAtLeast(1), maxSeq.toInt())
-  val base = maxSeq / workerCount
-  val rem = maxSeq % workerCount
-
-  var start = 1L
-  val processes =
-      (0 until workerCount).map { i ->
-        val size = base + if (i < rem) 1 else 0 // first 'rem' workers get one extra
-        val from = start
-        val to = start + size - 1
-        start = to + 1
-
-        val name = "ValidStartingTSCInstancesWorker-$i"
-        NamedProcess(
-            name = name,
-            process =
-                startStartingValidTSCInstancesWorkerProcess(
-                    workerId = name, seqFrom = from, seqTo = to))
-      }
-  try {
-    ProcessGroupRunner.awaitAll(
-        groupLabel = "ValidStartingTSCInstancesWorker", processes = processes)
-  } catch (e: InterruptedException) {
-    Thread.currentThread().interrupt()
-    processes.toList().forEach { it.killProcessTree() }
-    throw e
-  }
-  println("Precomputation finished.")
 }

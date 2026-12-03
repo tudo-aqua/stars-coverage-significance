@@ -36,7 +36,7 @@ import tools.aqua.stars.coverage.significance.hooks.MaxSecondsEvaluationHook
 import tools.aqua.stars.coverage.significance.metrics.ScenarioMutantOutcomeMetric
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.installParentDeathWatcher
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.startJavaProcess
-import tools.aqua.stars.coverage.significance.tscListToUseInProject
+import tools.aqua.stars.coverage.significance.tsc.trivialTsc
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TimeStep
 import tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector
@@ -68,9 +68,12 @@ fun main(args: Array<String>) {
     checkNotNull(job.jobId) { "No chunk job found for runId=$runId and workerId=$workerId" }
 
     try {
+      // ScenarioMutantOutcomeMetric reads raw tick data directly and never consults the TSC
+      // instance, so a trivial TSC is passed here purely to drive the tick loop without paying
+      // for monitor/condition-tree evaluation on every tick (see trivialTsc).
       val eval =
           TSCEvaluation(
-              tscListToUseInProject,
+              trivialTsc(),
               writePlots = false,
               writePlotDataCSV = false,
               writeSerializedResults = false,
