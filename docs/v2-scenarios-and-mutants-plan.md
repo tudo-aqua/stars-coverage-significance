@@ -184,9 +184,10 @@ The items are listed in order. Items 2 and 3 do not depend on each other.
 
 ## 7. MutantKraken fork
 
-The fork is based on `JosueMolinaMorales/mutant-kraken` v0.1.6 (MIT). It lives next to this repository in
-`../mutant-kraken`, on branch `stars-operators`, and is not pushed. `Dockerfile_Mutation` builds it from that
-directory.
+The fork is based on `JosueMolinaMorales/mutant-kraken` v0.1.6 (MIT), on branch `stars-operators`, which is pushed
+to `tillschallau/mutant-kraken`. `Dockerfile_Mutation` takes the checkout as the named build context
+`mutant-kraken`, so any path works; on the development machine it is `../../tillschallau/mutant-kraken` relative to
+this repository, while `README.md` documents the `../mutant-kraken` layout for a fresh clone.
 
 - **Both new operators** act on Int, Long and Double literals wherever they occur. They keep the source suffixes and
   wrap negative results in parentheses.
@@ -227,6 +228,24 @@ Roadmap items 1 to 3 are implemented, item 4 up to its benchmark; items 5 to 8 a
     of killing the worker process.
   - Open: the benchmark (same outcomes as a full-length run on a sample, time per run in `NOTES.md`).
 
+- **Autopilot v2 (item 5).**
+  - `VehicleActuator.kt` holds the unmutated layer: ego-state reads, the speed clamp (one step's acceleration and
+    deceleration, `[0, maxSpeed]`, a non-finite command treated as no command) and the lane clamp (a change only to
+    a lane that exists, via `HighwayLane`). Its limits are physical, not comfortable: 2.6 m/s² acceleration,
+    9.0 m/s² emergency braking, 69.4 m/s top speed.
+  - `Autopilot.kt` holds the mutable stages: `perceiveForPlanner` (`getLeader`, `getNeighbors`),
+    `perceiveForSupervisor` (`getIDList`, `getRoadID`, `getLaneIndex`, `getLanePosition`, `getSpeed`), `plan` and
+    `supervise`. The supervisor only restricts: a speed ceiling, a brake floor below that ceiling, and a veto on the
+    lane intent.
+  - `SafetyCheckCounters.kt` counts, per hazard check, how often it ran and how often it constrained the decision
+    (section 9.6). Not mutated either.
+  - `scripts/create_mutants.sh` now imports every `tools.aqua.stars.sumo` type a mutant still mentions, not only
+    `Mutant`, since the layered controller references the actuator, the command and state types and the counters. A
+    repackaged copy of the current `Autopilot.kt` compiles in `tools.aqua.stars.sumo.mutants`.
+  - Open: the baseline has not been driven yet (no accident on a 20,000-scenario sample), the parameter defaults of
+    sections 9.4 and 5 are first cuts that the first sample run will revise, and the twelve frequent v1 fault
+    patterns still have to be applied by hand and measured.
+
 - **MutantKraken fork (item 3).**
   - Five commits on `stars-operators`: the two operators, then one commit for each fix. 109 unit tests pass in
     `rust:1-bookworm`; the Gradle test needs a JDK and is skipped there.
@@ -265,8 +284,9 @@ H6 is an actuator invariant instead, because a command that cannot be executed i
 | Supervisor | `Autopilot.kt` | yes | supervisor perception | a speed ceiling and a veto on the lane intent; never a higher speed and never a lane change of its own |
 | Actuator | `VehicleActuator.kt` | **no** | ego state, the stage outputs | the libsumo commands, clamped to the physical limits (H6) |
 
-The actuator lives in its own file so that `sumo/mutantkraken.config.json`, which lists the files to mutate, cannot
-reach it. That file list has to be re-checked after the split (acceptance of roadmap item 6).
+The actuator lives in its own file, and `sumo/mutantkraken.config.json` excludes files by name, so
+`VehicleActuator.kt` and `SafetyCheckCounters.kt` are listed in its `ignore_files` pattern. Every other file of the
+package is mutated, so a new unmutated helper has to be added there as well (acceptance of roadmap item 6).
 
 ### 9.3 Input split
 

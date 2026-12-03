@@ -11,7 +11,9 @@
     "literal_off_by_one_mode": "LastDigit"
   },
   "ignore": {
-    "ignore_files": ["^(HighwayLane|Mutant|Mutant200kmh|MutantManeuver)\\.kt$"],
+    "ignore_files": [
+      "^(HighwayLane|Mutant|Mutant200kmh|MutantManeuver|VehicleActuator|SafetyCheckCounters)\\.kt$"
+    ],
     "ignore_directories": ["mutants"]
   },
   "threading": { "max_threads": 30 },

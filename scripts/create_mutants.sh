@@ -25,8 +25,24 @@ echo "[INFO] Successfully created $count mutants"
 
 MUT_DIR="${1:-mutant-kraken-dist/mutations}"
 TARGET_PKG="tools.aqua.stars.sumo.mutants"
-MUTANT_IMPORT="tools.aqua.stars.sumo.Mutant"
+SOURCE_PKG="tools.aqua.stars.sumo"
 ORIGINAL_SRC="Autopilot.kt"
+
+# Types of $SOURCE_PKG that Autopilot.kt may reference. A mutant is moved into $TARGET_PKG, so
+# whichever of them it still mentions has to be imported there; the layered controller uses several
+# (the unmutated actuator and the hazard-check counters among them), not just the base class. Only
+# the ones actually mentioned are imported, so no generated file carries an unused import.
+SAME_PACKAGE_TYPES=(
+  ControlCommand
+  EgoState
+  HighwayLane
+  LaneChangeDirection
+  Mutant
+  MutantManeuver
+  SafetyCheck
+  SafetyCheckCounters
+  VehicleActuator
+)
 MUTATIONS_JSON="$MUT_DIR/mutations.json"
 
 # ---------------------------------------------------------------------------
@@ -62,14 +78,26 @@ while IFS=$'\t' read -r mutant_file_name mutation_type; do
     # 1) rewrite the first package line
     s/^([ \t]*package)[ \t]+[^\n;]+/\1 $TARGET_PKG/m;
 
-    # 2) ensure Mutant import exists (insert after package line if missing)
-    if (\$_ !~ /^\s*import\s+\Q$MUTANT_IMPORT\E\s*$/m) {
-      s/^(\s*package[^\n]*\n)/\$1\nimport $MUTANT_IMPORT\n/m;
-    }
-
-    # 3) rename class/type token Autopilot -> AutopilotMutantX
+    # 2) rename class/type token Autopilot -> AutopilotMutantX
     s/\bAutopilot\b/$new_base/g;
   " "$file" > "$new_file"
+
+  # 3) import the $SOURCE_PKG types this mutant still references. The import block is inserted
+  #    right after the package line; spotlessApply sorts it in afterwards, as it already has to for
+  #    everything else these files contain.
+  : > "$MUT_DIR/.imports"
+  for type in "${SAME_PACKAGE_TYPES[@]}"; do
+    if grep -Eq "(^|[^A-Za-z0-9_])${type}([^A-Za-z0-9_]|$)" "$new_file"; then
+      if ! grep -Eq "^[ \t]*import[ \t]+${SOURCE_PKG//./\\.}\.${type}[ \t]*$" "$new_file"; then
+        echo "import $SOURCE_PKG.$type" >> "$MUT_DIR/.imports"
+      fi
+    fi
+  done
+  if [[ -s "$MUT_DIR/.imports" ]]; then
+    sed -i "0,/^package /{/^package /r $MUT_DIR/.imports
+}" "$new_file"
+  fi
+  rm -f "$MUT_DIR/.imports"
 
   rm -f "$file"
   mutant_names+=("$new_base")
