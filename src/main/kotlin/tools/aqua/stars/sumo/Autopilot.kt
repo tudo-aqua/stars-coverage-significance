@@ -157,20 +157,30 @@ class Autopilot : Mutant() {
 
   private var lastLaneChangeSimTimeInSeconds = -1e9
 
-  /** What the planner's perception reports about the lanes next to the ego. */
+  /**
+   * What the planner's perception reports about the lanes next to the ego.
+   *
+   * "Nothing seen" is a flag plus a sentinel, not a `null`: an absent vehicle is an infinite gap at
+   * speed zero. Nullable numbers here would make the stages depend on smart casts, and a mutated
+   * `&&` in a null check then produces code that does not compile instead of a controller that
+   * drives badly, which costs a mutation point for a reason that has nothing to do with driving.
+   */
   private data class PerceivedSide(
       val blockedAhead: Boolean,
       val blockedBehind: Boolean,
-      val aheadGapMeters: Double?,
-      val aheadSpeedMps: Double?,
-      val behindGapMeters: Double?,
-      val behindSpeedMps: Double?,
+      val hasAhead: Boolean,
+      val aheadGapMeters: Double,
+      val aheadSpeedMps: Double,
+      val hasBehind: Boolean,
+      val behindGapMeters: Double,
+      val behindSpeedMps: Double,
   )
 
   /** The scene the planner decides on: own-lane leader plus the lanes to either side. */
   private data class PlannerScene(
-      val leaderGapMeters: Double?,
-      val leaderSpeedMps: Double?,
+      val hasLeader: Boolean,
+      val leaderGapMeters: Double,
+      val leaderSpeedMps: Double,
       val left: PerceivedSide,
       val right: PerceivedSide,
   )
@@ -215,12 +225,10 @@ class Autopilot : Mutant() {
             .getOrNull()
             ?.takeIf { it.first.isNotEmpty() }
 
-    val leaderGap = leader?.second
-    val leaderSpeed = if (leader != null) SumoVehicle.getSpeed(leader.first) else null
-
     return PlannerScene(
-        leaderGapMeters = leaderGap,
-        leaderSpeedMps = leaderSpeed,
+        hasLeader = leader != null,
+        leaderGapMeters = leader?.second ?: Double.POSITIVE_INFINITY,
+        leaderSpeedMps = leader?.let { SumoVehicle.getSpeed(it.first) } ?: 0.0,
         left = perceiveSide(egoId, dir = 1),
         right = perceiveSide(egoId, dir = 0 - 1))
   }
@@ -238,10 +246,12 @@ class Autopilot : Mutant() {
       return PerceivedSide(
           blockedAhead = true,
           blockedBehind = true,
-          aheadGapMeters = null,
-          aheadSpeedMps = null,
-          behindGapMeters = null,
-          behindSpeedMps = null)
+          hasAhead = false,
+          aheadGapMeters = Double.POSITIVE_INFINITY,
+          aheadSpeedMps = 0.0,
+          hasBehind = false,
+          behindGapMeters = Double.POSITIVE_INFINITY,
+          behindSpeedMps = 0.0)
     }
 
     val bitRight = 1
@@ -259,10 +269,12 @@ class Autopilot : Mutant() {
     return PerceivedSide(
         blockedAhead = blockingAhead.isNotEmpty(),
         blockedBehind = blockingBehind.isNotEmpty(),
-        aheadGapMeters = nearestAhead?.second,
-        aheadSpeedMps = nearestAhead?.let { SumoVehicle.getSpeed(it.first) },
-        behindGapMeters = nearestBehind?.second,
-        behindSpeedMps = nearestBehind?.let { SumoVehicle.getSpeed(it.first) })
+        hasAhead = nearestAhead != null,
+        aheadGapMeters = nearestAhead?.second ?: Double.POSITIVE_INFINITY,
+        aheadSpeedMps = nearestAhead?.let { SumoVehicle.getSpeed(it.first) } ?: 0.0,
+        hasBehind = nearestBehind != null,
+        behindGapMeters = nearestBehind?.second ?: Double.POSITIVE_INFINITY,
+        behindSpeedMps = nearestBehind?.let { SumoVehicle.getSpeed(it.first) } ?: 0.0)
   }
 
   private fun neighborsOf(egoId: String, mode: Int): List<Pair<String, Double>> =
@@ -277,6 +289,7 @@ class Autopilot : Mutant() {
    */
   private fun nearestNeighbor(neighbors: List<Pair<String, Double>>): Pair<String, Double>? {
     var best: Pair<String, Double>? = null
+    var bestDist = Double.POSITIVE_INFINITY
     for (neighbor in neighbors) {
       val id = neighbor.first
       val dist = neighbor.second
@@ -285,10 +298,9 @@ class Autopilot : Mutant() {
       if (dist <= 0.0) continue
       if (dist > neighborLookAheadInMeters) continue
 
-      if (best == null) {
+      if (dist < bestDist) {
         best = neighbor
-      } else {
-        if (dist < best.second) best = neighbor
+        bestDist = dist
       }
     }
     return best
@@ -338,7 +350,7 @@ class Autopilot : Mutant() {
 
     val gap = scene.leaderGapMeters
     val leaderSpeed = scene.leaderSpeedMps
-    if (gap != null && leaderSpeed != null) {
+    if (scene.hasLeader) {
       val gapError = gap - desiredGap
       val relSpeed = leaderSpeed - ego.speedMps
 
@@ -370,7 +382,7 @@ class Autopilot : Mutant() {
     if (now - lastLaneChangeSimTimeInSeconds < laneChangeCooldownInSeconds) return 0
 
     val stuck = isStuck(ego, scene)
-    val curLeaderSpeed = scene.leaderSpeedMps ?: cruiseSpeedInMps
+    val curLeaderSpeed = if (scene.hasLeader) scene.leaderSpeedMps else cruiseSpeedInMps
 
     val left = evaluateSide(scene.left, dir = 1, stuck = stuck, curLeaderSpeed = curLeaderSpeed)
     val right =
@@ -380,8 +392,10 @@ class Autopilot : Mutant() {
   }
 
   private fun isStuck(ego: EgoState, scene: PlannerScene): Boolean {
-    val gap = scene.leaderGapMeters ?: return false
-    val leaderSpeed = scene.leaderSpeedMps ?: return false
+    if (!scene.hasLeader) return false
+
+    val gap = scene.leaderGapMeters
+    val leaderSpeed = scene.leaderSpeedMps
 
     val desiredGap = minGapToLeadingInMeters + timeHeadwayToLeaderInSeconds * ego.speedMps
     val tooClose = gap < stuckGapFactor * desiredGap
@@ -412,7 +426,7 @@ class Autopilot : Mutant() {
     checkCounters.record(SafetyCheck.H2_PLANNER_TARGET_LANE, !targetLaneFree)
     if (!targetLaneFree) return infeasible
 
-    val aheadGap = side.aheadGapMeters ?: Double.POSITIVE_INFINITY
+    val aheadGap = side.aheadGapMeters
     val mergeRoom = aheadGap >= laneChangeMergeMarginFactor * laneChangeTargetFrontGapInMeters
     checkCounters.record(SafetyCheck.H3_PLANNER_MERGE_MARGIN, !mergeRoom)
     if (!mergeRoom) return infeasible
@@ -422,7 +436,7 @@ class Autopilot : Mutant() {
     checkCounters.record(SafetyCheck.H4_PLANNER_REAR_GAP, !rearRoom)
     if (!rearRoom) return infeasible
 
-    val sideLeaderSpeed = side.aheadSpeedMps ?: cruiseSpeedInMps
+    val sideLeaderSpeed = if (side.hasAhead) side.aheadSpeedMps else cruiseSpeedInMps
     val gain = sideLeaderSpeed - curLeaderSpeed
     val stuckBonus = if (stuck) 0.5 * laneChangeMinGainInMps else 0.0
 
@@ -433,8 +447,10 @@ class Autopilot : Mutant() {
   }
 
   private fun rearTimeGapSeconds(side: PerceivedSide): Double {
-    val gap = side.behindGapMeters ?: return Double.POSITIVE_INFINITY
-    val speed = side.behindSpeedMps ?: return Double.POSITIVE_INFINITY
+    if (!side.hasBehind) return Double.POSITIVE_INFINITY
+
+    val gap = side.behindGapMeters
+    val speed = side.behindSpeedMps
     if (speed <= 0.0) return Double.POSITIVE_INFINITY
     return gap / speed
   }
@@ -559,14 +575,15 @@ class Autopilot : Mutant() {
     checkCounters.record(SafetyCheck.H2_H3_SUPERVISOR_CORRIDOR, !corridorFree)
     if (!corridorFree) return false
 
+    // No vehicle behind is a standing follower infinitely far away, so `requiredDeceleration`
+    // returns zero and the check passes without a branch on `null`.
     val rear = nearestBehind(scene, ego.laneIndex + laneIntent)
-    if (rear == null) {
-      checkCounters.record(SafetyCheck.H4_SUPERVISOR_REAR_DECELERATION, false)
-      return true
-    }
+    val rearGap =
+        rear?.let { (0.0 - it.deltaMeters) - supervisorAssumedVehicleLengthInMeters }
+            ?: Double.POSITIVE_INFINITY
+    val rearSpeed = rear?.speedMps ?: 0.0
 
-    val gap = (0.0 - rear.deltaMeters) - supervisorAssumedVehicleLengthInMeters
-    val required = requiredDeceleration(rear.speedMps, ego.speedMps, gap)
+    val required = requiredDeceleration(rearSpeed, ego.speedMps, rearGap)
     val rearSafe = required <= supervisorRearDecelerationLimitInMps2
 
     checkCounters.record(SafetyCheck.H4_SUPERVISOR_REAR_DECELERATION, !rearSafe)
@@ -611,14 +628,14 @@ class Autopilot : Mutant() {
   /** Nearest vehicle ahead of the ego on [laneIndex], as a readable loop (more mutation points). */
   private fun nearestAhead(scene: SupervisorScene, laneIndex: Int): SeenVehicle? {
     var best: SeenVehicle? = null
+    var bestDelta = Double.POSITIVE_INFINITY
     for (vehicle in scene.vehicles) {
       if (vehicle.laneIndex != laneIndex) continue
       if (vehicle.deltaMeters <= 0.0) continue
 
-      if (best == null) {
+      if (vehicle.deltaMeters < bestDelta) {
         best = vehicle
-      } else {
-        if (vehicle.deltaMeters < best.deltaMeters) best = vehicle
+        bestDelta = vehicle.deltaMeters
       }
     }
     return best
@@ -627,14 +644,14 @@ class Autopilot : Mutant() {
   /** Nearest vehicle behind the ego on [laneIndex]. */
   private fun nearestBehind(scene: SupervisorScene, laneIndex: Int): SeenVehicle? {
     var best: SeenVehicle? = null
+    var bestDelta = Double.NEGATIVE_INFINITY
     for (vehicle in scene.vehicles) {
       if (vehicle.laneIndex != laneIndex) continue
       if (vehicle.deltaMeters >= 0.0) continue
 
-      if (best == null) {
+      if (vehicle.deltaMeters > bestDelta) {
         best = vehicle
-      } else {
-        if (vehicle.deltaMeters > best.deltaMeters) best = vehicle
+        bestDelta = vehicle.deltaMeters
       }
     }
     return best

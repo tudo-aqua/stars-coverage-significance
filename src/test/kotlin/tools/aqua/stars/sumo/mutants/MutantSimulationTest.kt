@@ -46,8 +46,12 @@ import tools.aqua.stars.sumo.MutantManeuver
  * - after every step, the ego drives at exactly the speed the mutant reported in the previous
  *   tick's [MutantManeuver] (i.e. the command reached SUMO and the reported maneuver, which is what
  *   gets recorded per tick, is what was really executed), and
- * - the ego's speed changes at least once. With speed mode 0 an ego nobody controls just coasts at
- *   its placement speed, so this rules out a mutant that never commands anything.
+ * - the ego's speed or its lane changes at least once. With speed mode 0 and lane-change mode 0 an
+ *   ego nobody controls coasts straight ahead at its placement speed, so either change can only
+ *   come from the controller, and requiring one rules out a mutant that never commands anything.
+ *   Both count: a mutant whose cruise speed happens to sit within [SPEED_TOLERANCE_MPS] of the
+ *   placement speed still acts when it changes lane (`cruiseSpeedInMps` scaled to 24.993 against a
+ *   placement speed of 25.0 m/s is one of the generated mutants).
  *
  * Vehicles are placed via [LibsumoDynamicDataCollector.runGeneratedScenario] with `onlyFirstTick`,
  * and the control loop below then mirrors that function's own loop (which can't be used directly,
@@ -77,9 +81,11 @@ class MutantSimulationTest {
       SumoVehicle.setSpeedMode(EGO_ID, 0)
       SumoVehicle.setLaneChangeMode(EGO_ID, 0)
       val placementSpeed = SumoVehicle.getSpeed(EGO_ID)
+      val placementLane = SumoVehicle.getLaneIndex(EGO_ID)
 
       var previousManeuver: MutantManeuver? = null
       var speedChanged = false
+      var laneChanged = false
       repeat(CONTROL_TICKS) { tick ->
         Simulation.step()
         if (EGO_ID !in SumoVehicle.getIDList()) fail("ego left the simulation at tick $tick")
@@ -92,6 +98,7 @@ class MutantSimulationTest {
                   "$actualSpeed m/s")
         }
         if (abs(actualSpeed - placementSpeed) > SPEED_TOLERANCE_MPS) speedChanged = true
+        if (SumoVehicle.getLaneIndex(EGO_ID) != placementLane) laneChanged = true
 
         val maneuver = mutant.controlTick(EGO_ID)
         assertTrue(
@@ -100,8 +107,9 @@ class MutantSimulationTest {
       }
 
       assertTrue(
-          speedChanged,
-          "ego kept its placement speed of $placementSpeed m/s for all $CONTROL_TICKS ticks")
+          speedChanged || laneChanged,
+          "ego kept its placement speed of $placementSpeed m/s and its lane $placementLane for " +
+              "all $CONTROL_TICKS ticks")
     } finally {
       Simulation.close()
     }

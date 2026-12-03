@@ -143,7 +143,7 @@ echo "[INFO] Writing registry: $registry_file"
   echo
   echo "import kotlin.reflect.KClass"
   echo "import kotlin.reflect.full.createInstance"
-  echo "import $MUTANT_IMPORT"
+  echo "import $SOURCE_PKG.Mutant"
   echo
   echo "/** AUTO-GENERATED: registry of all Autopilot mutants. */"
   echo "object AutopilotMutants {"

@@ -242,9 +242,12 @@ Roadmap items 1 to 3 are implemented, item 4 up to its benchmark; items 5 to 8 a
   - `scripts/create_mutants.sh` now imports every `tools.aqua.stars.sumo` type a mutant still mentions, not only
     `Mutant`, since the layered controller references the actuator, the command and state types and the counters. A
     repackaged copy of the current `Autopilot.kt` compiles in `tools.aqua.stars.sumo.mutants`.
-  - Open: the baseline has not been driven yet (no accident on a 20,000-scenario sample), the parameter defaults of
-    sections 9.4 and 5 are first cuts that the first sample run will revise, and the twelve frequent v1 fault
-    patterns still have to be applied by hand and measured.
+  - `MutantSimulationTest` drives the baseline and every generated mutant for 5 s in a live SUMO run: all commands
+    reach the ego, none throws, and each controller acts (its speed or its lane changes). In that scenario the
+    baseline leaves its slow leader by an immediate lane change and accelerates to its cruise speed.
+  - Open: the baseline's accident share on a 20,000-scenario sample, the parameter defaults of sections 9.4 and 5
+    (first cuts that the first sample run will revise), and the twelve frequent v1 fault patterns, which still have
+    to be applied by hand and measured.
 
 - **MutantKraken fork (item 3).**
   - Five commits on `stars-operators`: the two operators, then one commit for each fix. 109 unit tests pass in
