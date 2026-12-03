@@ -65,6 +65,9 @@ scenarios.
 | D19 | New mutation operators (off by one, scale by ±x%) go into a local fork of MutantKraken | Till, 2026-11-26 |
 | D20 | Speed grid: ego 80/100/120 km/h, other vehicles 70/90/110/130 km/h with one driver profile per speed, all combinations enumerated (3,515,625), positions drawn inside the cells | Till, 2026-11-26 |
 | D21 | The speed grid replaces the old enumeration; the database is rebuilt from scratch and no old data are used | Till, 2026-11-26 |
+| D22 | The rarity target is chased for G0 first; TTC and TG are recorded anyway and can get a target later | Till, 2026-12-03 |
+| D23 | Autopilot v2 is layered (perception, planner, supervisor, unmutated actuator) with disjoint inputs for planner and supervisor; see `docs/v2-scenarios-and-mutants-plan.md` section 9 | Till, 2026-12-03 |
+| D24 | Perception faults are systematic (every tick), not transient, so a kill stays a function of the starting scenario (D3, D9) | Till, 2026-12-03 |
 
 ### Proposed, pending confirmation with the supervisor
 

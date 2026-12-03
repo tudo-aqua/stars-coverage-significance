@@ -78,6 +78,18 @@ class LibsumoDynamicDataCollector(
   private val routeEdges: List<String> =
       roadNetwork.lanes.map { it.parentEdge.edgeId }.toSet().toList()
 
+  /**
+   * Set by [runGeneratedScenario] when that run's controller threw instead of returning a maneuver,
+   * and reset to `null` at the start of every run; `null` therefore means the last run's controller
+   * behaved.
+   *
+   * Read it right after a [runGeneratedScenario] call to record the throw where the caller can
+   * attribute it (the evaluation worker appends it to its chunk job's `error_text`). A collector
+   * instance runs one scenario at a time, so this is only ever the latest run's error.
+   */
+  var lastControllerError: String? = null
+    private set
+
   companion object {
     /**
      * Max speed (m/s) assigned to the "mutant" vType (a copy of `DEFAULT_VEHTYPE`) ego is placed
@@ -104,6 +116,9 @@ class LibsumoDynamicDataCollector(
      * [tools.aqua.stars.coverage.significance.tickEvaluation.sumo.libSumo.replayFromTickForDuration].
      */
     internal const val MUTANT_TYPE_ID = "mutant"
+
+    /** Characters of a throwing controller's stack trace kept in [lastControllerError]. */
+    private const val MAX_CONTROLLER_ERROR_CHARS = 4_000
   }
 
   /**
@@ -134,7 +149,9 @@ class LibsumoDynamicDataCollector(
    * @param takeOnlyTicksAtXMillis If not null, only take ticks at multiples of this number of
    *   milliseconds. (e.g. if 1000, only take ticks at whole seconds).
    * @param maxLengthOfScenarioInSeconds If not null, only take ticks until this number of seconds
-   *   into the scenario. (e.g. if 10, only take ticks until 10 seconds into the scenario).
+   *   into the scenario (e.g. if 10, only take ticks until 10 seconds into the scenario) *and* stop
+   *   simulating there, instead of running until every vehicle has left the road. `null` keeps the
+   *   full-length run (used by the manual-testing and FCD-replay entry points).
    * @param writeFCDReplayFile Whether to additionally write an FCD (floating car data) trace of
    *   this run to `$FCD_DIR/$FCD_REPLAY_FILE_NAME`, for visual playback in `sumo-gui` via
    *   `sumoData/fcdReplay/fcdReplay.py` — see `manualTesting/Main.kt`.
@@ -149,6 +166,8 @@ class LibsumoDynamicDataCollector(
       maxLengthOfScenarioInSeconds: Double? = null,
       writeFCDReplayFile: Boolean = false,
   ): List<TimeStep> {
+    lastControllerError = null
+
     val routeId = "r_${scenario.id}"
     reloadSimulationWithRoute(routeId, writeFCDReplayFile)
 
@@ -194,18 +213,44 @@ class LibsumoDynamicDataCollector(
     checkNotNull(mutantEntry)
     val autopilot = AutopilotMutants.create(mutantEntry.mutantNumber)
 
+    // Stepping stops at the same horizon the returned tick list is cut to (below), instead of
+    // simulating until every vehicle has left the road (~68s on the 2,000m road) and then throwing
+    // away everything past the horizon. The kept ticks are identical either way — the horizon tick
+    // itself is still simulated and captured here and then dropped by the `takeWhile` below — but
+    // about 17x fewer simulation steps are paid for. Each run reloads the simulation with
+    // `--seed 1` (see reloadSimulationWithRoute), so stopping early cannot shift SUMO's random
+    // stream for any later run either.
+    val horizonMillis = maxLengthOfScenarioInSeconds?.let { (it * 1_000L).toLong() }
+
     while (Simulation.getMinExpectedNumber() > 0) {
       Simulation.step()
 
       if (!checkEgoExistence(egoId)) break
 
-      val egoManeuver = autopilot.controlTick(egoId)
+      val egoManeuver =
+          try {
+            autopilot.controlTick(egoId)
+          } catch (@Suppress("TooGenericExceptionCaught") throwable: Throwable) {
+            // Nothing in the v1 controller can actually throw (all arithmetic is on Doubles, which
+            // yield NaN/Infinity instead of raising, and there is no indexing or integer division),
+            // so this is a safety net for the larger v2 controller rather than something expected
+            // to fire. If it ever does, the ego has no command for this tick and runs on with speed
+            // mode 0, which makes everything after it meaningless: the run is abandoned here, the
+            // throw is reported in [lastControllerError] for the caller to record, and the worker
+            // process stays alive instead of dying on one bad tick.
+            lastControllerError =
+                "controller threw at t=${Simulation.getTime()}s, run abandoned: " +
+                    throwable.stackTraceToString().take(MAX_CONTROLLER_ERROR_CHARS)
+            System.err.println("scenario=${scenario.id} mutant=$mutantId $lastControllerError")
+            break
+          }
 
       val timeStep =
           getCurrentTimeStep(runId, scenario.id, egoId, mutantId, scenario, ticks, egoManeuver)
               ?: break
       ticks += timeStep
       if (timeStep.collisionsInTick.isNotEmpty()) break
+      if (horizonMillis != null && timeStep.tickTimeMillis >= horizonMillis) break
     }
 
     Simulation.close()

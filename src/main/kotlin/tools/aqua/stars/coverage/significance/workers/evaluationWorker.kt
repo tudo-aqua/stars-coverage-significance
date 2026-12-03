@@ -87,6 +87,7 @@ fun main(args: Array<String>) {
 
       val libsumoDynamicDataCollector = LibsumoDynamicDataCollector()
       val tickSequences = mutableListOf<TickSequence<TimeStep>>()
+      val controllerErrors = mutableListOf<String>()
       val scenarios = db {
         (job.seqFrom..job.seqTo).map {
           ScenarioStartingConfigurationRepository.getBySequenceNumber(it)
@@ -103,6 +104,9 @@ fun main(args: Array<String>) {
                 scenario,
                 job.mutantId,
                 maxLengthOfScenarioInSeconds = MAX_LENGTH_OF_SCENARIO_IN_SECONDS)
+        libsumoDynamicDataCollector.lastControllerError?.let {
+          controllerErrors += "scenario=${scenario.id} mutant=${job.mutantId}: $it"
+        }
         tickSequences.add(
             runResult.asTickSequence(
                 scenario.id.toString(),
@@ -112,11 +116,27 @@ fun main(args: Array<String>) {
       }
       eval.runEvaluation(tickSequences.asSequence())
 
+      // Recorded on the job rather than per run: a throwing controller is not expected to happen at
+      // all (nothing in the controller raises today), so it gets the one table that already holds a
+      // chunk's error text instead of a table or column of its own. The job still counts as done —
+      // only the throwing run itself was cut short, and its outcome row covers the ticks before the
+      // throw.
+      MutantScenarioChunkJobsRepository.recordControllerErrors(job.jobId, controllerErrors)
+
       MutantScenarioChunkJobsRepository.markDone(job.jobId)
     } catch (e: ExposedSQLException) {
       System.err.println("[$workerId] job failed: ${e.message}")
       requeueAfterFailure(job.jobId, e.stackTraceToString(), workerId)
     } catch (exception: SQLException) {
+      System.err.println("[$workerId] job failed: ${exception.message}")
+      requeueAfterFailure(job.jobId, exception.stackTraceToString(), workerId)
+    } catch (@Suppress("TooGenericExceptionCaught") exception: Exception) {
+      // Anything else a single chunk can raise (a libsumo error, a malformed scenario row) used to
+      // propagate out of this loop and end the worker process, leaving its claimed job locked and
+      // the remaining capacity of that process unused. The job is requeued like a database failure
+      // instead (three attempts, then FAILED), so one bad chunk costs one chunk. Controller crashes
+      // don't reach this handler: they are caught per tick and recorded in `controller_errors`
+      // (see LibsumoDynamicDataCollector.runGeneratedScenario).
       System.err.println("[$workerId] job failed: ${exception.message}")
       requeueAfterFailure(job.jobId, exception.stackTraceToString(), workerId)
     }

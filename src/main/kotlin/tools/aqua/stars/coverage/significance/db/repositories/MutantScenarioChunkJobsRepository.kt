@@ -35,6 +35,9 @@ import tools.aqua.stars.coverage.significance.db.tables.MutantScenarioChunkJobsT
 /** Repository for managing chunk jobs related to mutant scenario runs. */
 object MutantScenarioChunkJobsRepository {
 
+  /** Characters of a job's `errorText` kept; the same cap [markFailedOrRequeue] applies. */
+  private const val MAX_ERROR_TEXT_CHARS = 10_000
+
   /** Removes all entries from the database. */
   fun clearTable() = transaction { MutantScenarioChunkJobsTable.deleteAll() }
 
@@ -154,6 +157,43 @@ object MutantScenarioChunkJobsRepository {
   }
 
   /**
+   * Appends controller errors of a chunk's runs to the job's `errorText`, leaving its status alone.
+   *
+   * A controller that throws (see
+   * [tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector.lastControllerError]) costs
+   * exactly its own run, not the chunk: the remaining scenarios are still simulated and stored, so
+   * the job is not failed or requeued. Reusing `errorText` keeps this in the one table that already
+   * records what went wrong in a chunk, instead of adding a table or a column for an event that is
+   * not expected to occur at all.
+   *
+   * @param jobId The job whose runs hit controller errors.
+   * @param errors One entry per failing run.
+   */
+  fun recordControllerErrors(jobId: Long, errors: List<String>) = transaction {
+    if (errors.isEmpty()) return@transaction
+
+    val previousErrorText =
+        MutantScenarioChunkJobsTable.select(MutantScenarioChunkJobsTable.errorText)
+            .where { MutantScenarioChunkJobsTable.id eq jobId }
+            .forUpdate()
+            .singleOrNull()
+            ?.get(MutantScenarioChunkJobsTable.errorText)
+
+    val appendedErrorText = buildString {
+      if (previousErrorText != null) {
+        append(previousErrorText)
+        append("\n\n")
+      }
+      append("--- Controller errors (${errors.size} run(s), job completed) ---\n")
+      append(errors.joinToString("\n\n"))
+    }
+
+    MutantScenarioChunkJobsTable.update({ MutantScenarioChunkJobsTable.id eq jobId }) {
+      it[errorText] = appendedErrorText.take(MAX_ERROR_TEXT_CHARS)
+    }
+  }
+
+  /**
    * Marks the specified chunk job as failed or requeues it based on the number of attempts.
    *
    * The error is appended to any existing `errorText` (prefixed with the attempt number) rather
@@ -165,7 +205,7 @@ object MutantScenarioChunkJobsRepository {
    * @param maxAttempts The maximum number of attempts before marking as failed.
    */
   fun markFailedOrRequeue(jobId: Long, error: String, maxAttempts: Int) = transaction {
-    val truncated = error.take(10_000)
+    val truncated = error.take(MAX_ERROR_TEXT_CHARS)
 
     val row =
         MutantScenarioChunkJobsTable.select(attempts, MutantScenarioChunkJobsTable.errorText)

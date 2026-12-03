@@ -56,6 +56,9 @@ Target (D15): every mutant has an accident in at most 0.001% of the scenarios.
 | D19 | New mutation operators go into a fork of MutantKraken; the fork stays local for now | Till, 2026-11-26 |
 | D20 | Speed grid with position jitter and driver profiles (section 4) | Till, 2026-11-26 |
 | D21 | No legacy and new code side by side: the speed grid replaces the old enumeration and reuses the existing names and types. The database is rebuilt from scratch; no old data are used | Till, 2026-11-26 |
+| D22 | The rarity target is chased for G0 (accidents) first. TTC and TG are recorded in the same outcome row, so a target for them can be set later without re-running anything | Till, 2026-12-03 |
+| D23 | Autopilot v2 is layered as perception, planner, supervisor and an unmutated actuator, and the planner and the supervisor read disjoint sets of libsumo primitives for the other vehicles (section 9) | Till, 2026-12-03 |
+| D24 | Perception faults are systematic (present at every tick), not transient. A transient variant stays out of the main mutant pool and, if ever used, needs a miss schedule seeded from scenario and mutant (section 9.5) | Till, 2026-12-03 |
 
 New literal operators (D19):
 
@@ -159,6 +162,10 @@ index.
 | Off-by-one for Doubles | last written digit | MutantKraken config `literal_off_by_one_mode` |
 | Screening target | kill share ≤ 1e-5 | roadmap item 7 |
 | Screening samples and test | 20,000 and 200,000 scenarios; one-sided binomial test, α = 0.01 | roadmap item 7 |
+| Supervisor worst-case deceleration | 9.0 m/s² other vehicle, 7.0 m/s² ego | Autopilot v2, section 9.4 |
+| Supervisor reaction allowance | one step (0.1 s) | Autopilot v2, section 9.4 |
+| Supervisor rear-gap limit | 3.0 m/s² required deceleration for the follower | Autopilot v2, section 9.4 |
+| Perception fault model | systematic misses only (D24); none beyond the existing operators, `PerceptionDropOperator` only if item 7 needs it | Autopilot v2, section 9.5 |
 
 ## 6. Roadmap
 
@@ -169,8 +176,8 @@ The items are listed in order. Items 2 and 3 do not depend on each other.
 | 1 | Rebuild the database from scratch; the seeder never clears a table | – | Seeding a non-empty table resumes or fails, never deletes |
 | 2 | Speed-grid seeding with jitter and driver profiles (section 4) | 1 | 3,515,625 rows for the defaults; the same seed gives the same rows; all start conditions hold |
 | 3 | MutantKraken fork with `LiteralOffByOneOperator`, `LiteralScaleOperator` and four fixes (section 7) | – | Tests pass in Docker; generated mutants compile; two runs give the same registry |
-| 4 | Runtime: stop each run at the 4 s horizon, store one outcome row per run directly (`ScenarioMutantOutcomeMetric`, no per-tick table — superseding the originally proposed `ALL`/`TICK0`/`NONE` tick-capture modes, dropped by explicit decision), record controller errors instead of stopping the worker, make the chunk size a parameter, benchmark | 2 | Same outcomes as a full-length run on a sample; time per run measured and written to `NOTES.md` |
-| 5 | Autopilot v2: an unmutated `VehicleActuator` that applies physical limits only, plus planner and supervisor stages in `Autopilot.kt`, each with its own queries, so that every hazard is covered by two independent checks | 4 | The baseline has no accident on a 20,000-scenario sample; the twelve frequent fault patterns, applied by hand to the v2 code, are measured |
+| 4 | Runtime: stop each run at the 4 s horizon, store one outcome row per run directly (`ScenarioMutantOutcomeMetric`, no per-tick table — superseding the originally proposed `ALL`/`TICK0`/`NONE` tick-capture modes, dropped by explicit decision), record controller errors instead of stopping the worker, benchmark. The chunk size stays the hard-coded 200 of `CreateChunkJobs.kt` (Till, 2026-12-03: the current value is fine; `ChunkJobSeeder` already takes it as a parameter if that changes) | 2 | Same outcomes as a full-length run on a sample; time per run measured and written to `NOTES.md` |
+| 5 | Autopilot v2: an unmutated `VehicleActuator` that applies physical limits only, plus perception, planner and supervisor stages in `Autopilot.kt`, each with its own queries, so that every hazard is covered by two independent checks (design in section 9) | 4 | The baseline has no accident on a 20,000-scenario sample; the twelve frequent fault patterns, applied by hand to the v2 code, are measured |
 | 6 | Generate the mutants from Autopilot v2 with the fork; give `AiPilot` a reserved index (175 collides with more than 174 mutants) | 3, 5 | All mutants compile; the registry is deterministic |
 | 7 | Pilot run and screening: run all mutants on 20,000 and then 200,000 sampled scenarios; drop a mutant when a one-sided binomial test rejects "kill share ≤ 1e-5" at α = 0.01 (at least 3 or at least 7 kills); report per operator | 4, 6 | Enough rare, killable mutants per operator for the "by operator" condition (D5); otherwise return to item 5 |
 | 8 | Full run, then steps A to E of `docs/test-bed-plan.md` | 7 | As in `docs/test-bed-plan.md`; thresholds and TSC class counts are measured again |
@@ -191,9 +198,9 @@ directory.
 - **In this repository,** `scripts/create_mutants.sh` maps each mutant file through `mutations.json`, and
   `mutantkraken.config.json` mutates only `Autopilot.kt`.
 
-## 8. Status (2026-11-26)
+## 8. Status (2026-12-03)
 
-Roadmap items 1 to 3 are implemented; items 4 to 8 are open.
+Roadmap items 1 to 3 are implemented, item 4 up to its benchmark; items 5 to 8 are open.
 
 - **Seeding (items 1 and 2).**
   - `./gradlew prepareDatabaseAndSeedWithScenariosAndMutants` seeds the speed grid. The generator arguments of
@@ -203,6 +210,23 @@ Roadmap items 1 to 3 are implemented; items 4 to 8 are open.
   - Seeding into a local PostgreSQL 16 took 261 s, and the table needs 2.1 GB including indexes.
   - A rerun skips a complete table, continues an interrupted one with identical rows, and refuses a table filled
     with another configuration.
+- **Runtime (item 4).**
+  - The outcome row per (scenario, mutant) is written directly by `ScenarioMutantOutcomeMetric`.
+  - `runGeneratedScenario` now stops stepping at `maxLengthOfScenarioInSeconds` instead of simulating until every
+    vehicle has left the 2,000 m road and then discarding everything past the horizon. The kept ticks are the same
+    (the horizon tick is still captured and then dropped by the existing filter), and every run reloads SUMO with
+    `--seed 1`, so an early stop cannot shift a later run's random stream. A `null` horizon keeps the full-length
+    run for the manual-testing and FCD-replay entry points.
+  - A controller that throws no longer ends the worker: the throw is caught per tick and the run is abandoned
+    there, so its outcome row covers only the ticks before the throw, while the chunk's remaining scenarios still
+    run. Nothing in the v1 controller can actually raise (all arithmetic is on Doubles, and there is no indexing or
+    integer division), so this is a safety net for the larger v2 controller; it therefore gets no table or column of
+    its own — the worker appends one line per failing run to its chunk job's existing `error_text` and still marks
+    the job done. Whether a thrown controller counts as a kill or disqualifies the mutant is an item-7 question.
+  - Any other per-chunk failure in the evaluation worker requeues the chunk (three attempts, then `FAILED`) instead
+    of killing the worker process.
+  - Open: the benchmark (same outcomes as a full-length run on a sample, time per run in `NOTES.md`).
+
 - **MutantKraken fork (item 3).**
   - Five commits on `stars-operators`: the two operators, then one commit for each fix. 109 unit tests pass in
     `rust:1-bookworm`; the Gradle test needs a JDK and is skipped there.
@@ -211,3 +235,127 @@ Roadmap items 1 to 3 are implemented; items 4 to 8 are open.
   - All 362 compile, and two runs give the same registry.
   - These mutants are not registered in this repository. They were only generated to test the fork, because the
     mutants for the study come from Autopilot v2 (item 6).
+
+## 9. Autopilot v2 design (roadmap item 5)
+
+Status: the layering is D23; everything marked "Proposed" below is a default to implement as a parameter and log,
+not a settled value.
+
+### 9.1 Hazards to cover
+
+D18's rule is that every hazard is covered by two independent checks, which is only checkable once "every hazard"
+is written down. These are the ways the ego can collide inside the 4 s horizon. H1 to H5 each need two checks;
+H6 is an actuator invariant instead, because a command that cannot be executed is not a driving decision.
+
+| # | Hazard | v1 coverage | Independent in v1? |
+| --- | --- | --- | --- |
+| H1 | Rear-end into the leader on the ego's own lane | `desiredSpeedAcc`'s follow proposal and `safeSpeedKinematic`'s `vSafe` | No. Both read the same input (`getLeader`), are combined inside one function and leave through `clampSpeedWithAccelLimits`, the single site behind the twelve frequent mutants |
+| H2 | Cut-in: the ego enters a lane where a vehicle is too close ahead or behind | `isTargetDirectionFree` (`getNeighbors`, blocking bits) and `areAllLanesOnSideFree` (own scan over `getIDList`) | Yes, and this is where the six rare mutants sit. It is the pattern to generalise |
+| H3 | Simultaneous merge: the ego and another vehicle enter the same lane from both sides | `areAllLanesOnSideFree` only | No |
+| H4 | The ego squeezes in front of the rear vehicle on the target lane | `isTargetDirectionFree`'s behind query and the side corridor's back window | Partly |
+| H5 | The follower on the ego's lane rear-ends it because the ego brakes harder than it needs to | nothing | No |
+| H6 | A command the road cannot take: lane index out of range, negative speed, acceleration beyond the vehicle's limits | lane index guarded against `< 0` only, not against the top lane | Moves into the unmutated actuator |
+
+### 9.2 Layers
+
+| Layer | File | Mutated | Reads | Writes |
+| --- | --- | --- | --- | --- |
+| Perception (one per consumer stage) | `Autopilot.kt` | yes | the primitives of its own stage (9.3) | an explicit scene: own-lane leader and follower, and the six neighbour cells |
+| Planner | `Autopilot.kt` | yes | planner perception | a desired speed and a lane intent |
+| Supervisor | `Autopilot.kt` | yes | supervisor perception | a speed ceiling and a veto on the lane intent; never a higher speed and never a lane change of its own |
+| Actuator | `VehicleActuator.kt` | **no** | ego state, the stage outputs | the libsumo commands, clamped to the physical limits (H6) |
+
+The actuator lives in its own file so that `sumo/mutantkraken.config.json`, which lists the files to mutate, cannot
+reach it. That file list has to be re-checked after the split (acceptance of roadmap item 6).
+
+### 9.3 Input split
+
+Independence means a mutation in one stage cannot corrupt the other's picture of the scene, so the two stages
+rebuild that picture from different primitives:
+
+| Stage | May call, for the other vehicles |
+| --- | --- |
+| Planner | SUMO's relational queries: `getLeader`, `getNeighbors`, and `getSpeed` of the ids these return |
+| Supervisor | raw geometry only: `getIDList`, `getRoadID`, `getLaneIndex`, `getLanePosition`, `getSpeed`, `getLength` |
+
+The ego's own state (`getSpeed`, `getLaneIndex`, `getLanePosition` of the ego) is shared: there is no second source
+for it, and a fault in reading it is an actuator-level question, not a redundancy question. The split applies to the
+other vehicles only.
+
+Check assignment, two per hazard:
+
+| # | Planner check | Supervisor check |
+| --- | --- | --- |
+| H1 | follow law on gap error and relative speed, from the leader query | worst-case braking distance to the nearest vehicle ahead on the ego's lane, found by scanning positions, as a speed ceiling |
+| H2 | the target lane's blocking-neighbour query vetoes the lane intent | geometric corridor scan over the chosen side vetoes the lane intent (v1's `areAllLanesOnSideFree`, kept) |
+| H3 | no vehicle in the neighbour cells of the far side approaching the same lane | the corridor scan covers every lane on the chosen side, not only the adjacent one |
+| H4 | required rear time gap on the target lane, from the behind query | deceleration the rear vehicle would need, computed from raw positions and speeds, against a limit |
+| H5 | commanded deceleration stays within the comfort bound unless H1 asks for more | the ceiling may demand harder braking, but never beyond the actuator's physical bound |
+| H6 | - | - (actuator invariant) |
+
+### 9.4 The supervisor must not be strictly dominant
+
+This is the one knob that decides whether v2 produces rare kills or only more dead mutants. v1 already has 156
+mutants that never kill, because a second computation happened to cover the fault everywhere. If the supervisor's
+ceiling is tighter than the planner's wish in every geometry, every planner fault is masked and the same thing
+happens again.
+
+The supervisor therefore gets a deliberately coarser model than the planner: worst-case constant deceleration, the
+own lane and the target lane only, no relative-speed term, fixed margins. It then covers most of the grid but stays
+thin where the closing speed is highest (the ±50 km/h pairs of section 4.2) and the drawn position sits near the
+edge of its cell. A planner fault leaks into a collision only there, which is the rare band that the continuous gaps
+and closing speeds of the speed grid exist to reach.
+
+Proposed defaults: supervisor worst-case deceleration 9.0 m/s² for the other vehicle and 7.0 m/s² for the ego,
+reaction allowance one step (0.1 s), rear-gap limit 3.0 m/s² required deceleration for the follower, no
+relative-speed term. All as parameters, logged per run.
+
+### 9.5 Perception faults (Proposed)
+
+Mutating one source expression at a time is not the only fault model worth having. A controller that systematically
+misses one neighbour cell (say, the vehicle ahead on the left) is a realistic perception failure, and it is rare by
+construction: it can only kill in scenarios that both have a vehicle in that cell and need it, which ties its kills
+to a known part of the scenario space and makes grouped drawing against random drawing a sharp comparison.
+
+Two ways to get there, in order of cost:
+
+1. **For free from the existing operators.** Because perception is an explicit stage (9.2) that builds the scene in
+   ordinary Kotlin (look-ahead distances, lane-index comparisons, side-bit masks, per-cell filters, the loop of v1's
+   `getSideLeaderAhead`), the operators of section 3 already produce cell-level misses: an off-by-one on a side bit
+   queries the wrong side, a mutated lane comparison files the front-left vehicle under the wrong cell or drops it,
+   a scaled look-ahead literal makes it invisible past some distance. No new operator, no fork change.
+2. **A `PerceptionDropOperator` in the fork, only if item 7 finds too few rare mutants.** It replaces one cell
+   accessor's result with "nothing seen", giving one mutant per cell and stage (eight cells, two stages), and
+   optionally bias variants (distance or speed off by a factor) and staleness (the previous tick's value). It is a
+   new operator group, so it also adds a structurally distinct group to the "by operator" condition of D5, which is
+   an argument for it beyond rarity.
+
+Either way the layering is what keeps these faults rare rather than frequent: perception is per stage, so a
+planner-side miss is still caught by the supervisor's own scene everywhere except the thin region of 9.4.
+
+Decide between the two after the screening of item 7, not before: option 1 costs nothing and may already be enough.
+
+**Systematic, not transient (D24).** A perception fault is present at every tick of the run: the cell is never seen,
+rather than missed occasionally. Two reasons, both about this test bed rather than about realism. First, a
+systematic miss keeps a mutant's outcome a function of the starting scenario, which is what one kill bit per
+(scenario, mutant) and D9's baseline comparison assume; a transient miss needs a schedule of blind ticks, and an
+unseeded one would let the same pair kill on one run and not the next. Second, D3 labels starting scenarios only, so
+a tree can only explain a kill from the state at tick 0: a systematic fault's kill follows from the tick-0 geometry
+(which cells are occupied, at what gap and closing speed), while a transient fault's kill depends on when the blind
+tick falls relative to the hazard, which no starting-scenario feature can express and which would enter every tree
+as noise. It also sits badly with the 4 s window: a miss every N ticks often never fires in the 42 ticks of a run,
+which is rarity by luck instead of rarity by scenario structure.
+
+A transient variant therefore stays out of the main mutant pool. If it is ever wanted as a sensitivity set, its miss
+schedule is seeded from the scenario id and the mutant number, the way the position draws of section 4.2 are.
+
+### 9.6 Acceptance
+
+Beyond the acceptance in the roadmap table:
+
+- The baseline has no accident on a 20,000-scenario sample.
+- Per hazard, a counter over a sample run shows that **both** of its checks are actually reached, so "two
+  independent checks" is measured rather than assumed. A check that never fires in 20,000 scenarios is not
+  redundancy, and that hazard needs a different second check.
+- The twelve frequent v1 fault patterns are applied by hand to the v2 code and measured; log which stage each one
+  lands in and its kill share, target at most 1e-5 (D15, screening in item 7).
