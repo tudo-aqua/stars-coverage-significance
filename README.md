@@ -30,6 +30,7 @@ also deletes the database volume.
 ```bash
 tmux new -s stars
 docker run -it --name stars-evaluation stars-evaluation:latest /bin/bash
+git checkout v2-speed-grid-and-literal-operators
 git pull
 ```
 
@@ -74,17 +75,28 @@ Autopilot or the mutants:
 
 ## 5) Evaluation
 
-Run the evaluation (one worker process per processor, bounded by memory):
+Run the evaluation on every STING, inside the container of section 3, after the chunk jobs exist (section 4).
+
+ls14-sting1 (also runs PostgreSQL and PgBouncer, so two processors and 64 GiB stay free for them):
 
 ```bash
 ./gradlew --no-daemon runEvaluation --args="--bufferProcessors=2 --reservedMemoryMib=65536"
 ```
 
-Options: `--bufferProcessors` (default 0), `--reservedMemoryMib` (default 32768), `--maxWorkerRssMib`
-(default 10240), `--workerHeapMib` (default 6144), `--maxChunksPerWorker` (default 1000) and
-`--staleJobMinutes` (default 30).
+ls14-sting2 to ls14-sting4:
 
-Watch the progress from a second tmux window (`Ctrl+b c`, then `docker exec -it stars-evaluation /bin/bash`):
+```bash
+./gradlew --no-daemon runEvaluation
+```
+
+Options of `runEvaluation`: `--bufferProcessors` (default 0), `--reservedMemoryMib` (default 32768),
+`--maxWorkerRssMib` (default 10240), `--workerHeapMib` (default 6144), `--maxChunksPerWorker` (default 1000) and
+`--staleJobMinutes` (default 30). To stop a host, press `Ctrl+c` in its tmux session; while another host is still
+running, its unfinished jobs go back to the queue after `--staleJobMinutes`; otherwise the next
+`createChunkJobs` removes and recreates them.
+
+Watch the progress from a second tmux window on any host (`Ctrl+b c`, then
+`docker exec -it stars-evaluation /bin/bash`):
 
 ```bash
 ./gradlew --no-daemon startProgressMonitor
