@@ -119,14 +119,20 @@ enumerated.
   The speed factor is 1 with no spread, so no hidden random factor enters the start state.
 - **Maximum speed.** Each vehicle's own maximum speed is its start speed + 10 km/h, the same relation as in the old
   types.
-- **Positions.** Each vehicle except the ego is placed uniformly inside its cell (behind: 0 to 100 m, beside: 100 to
-  120 m, ahead: 120 to 220 m), rounded to 0.1 m. The ego stays at 110 m. Each draw is seeded from the configuration
-  and the draw index, so the scenario set can be regenerated exactly.
+- **Cells.** The rows are the TSC's windows (`tsc/predicates.kt`): behind is 10 to 135 m behind the ego, beside
+  within 10 m of it, ahead 10 to 135 m in front of it, each half-open like the TSC predicates. On the road this is
+  behind [0, 125) m, beside [125, 145) m and ahead [145, 270) m, with the ego at 135 m.
+- **Positions.** Each vehicle except the ego is placed uniformly on the 0.1 m grid inside its cell. Each draw is
+  seeded from the configuration and the draw index, so the scenario set can be regenerated exactly.
 - **Start conditions.** Between consecutive vehicles on a lane (the ego included), the bumper gap must be at least
   10 m and the time to collision at least 4 s; otherwise the lane is drawn again. With the speeds above the worst
-  closing speed is 60 km/h, which needs a gap of at least 67 m. That always fits into the 100 m cells.
-- **Position draws per configuration.** Draw 0 of a configuration always places every vehicle at its cell centre.
-  On top of that, `additionalPositionDraws` (K, defaults to 0) further draws place the vehicles at a random
+  closing speed is 60 km/h, which needs a bumper gap of at least 66.7 m.
+- **Position draws per configuration.** Draw 0 of a configuration places every vehicle at its cell centre. The
+  centres of neighbouring rows are 72.5 m apart (67.5 m bumper to bumper, at least 4.05 s at 60 km/h), so with the
+  speeds above every configuration satisfies the start conditions at the centres. This is why the ahead and behind
+  windows reach 135 m: at the earlier 100 m the centres were 55 m apart (bumper to bumper), too short for closing
+  speeds of 50 km/h and more. With other speeds, a draw-0 lane whose centres violate the start conditions is drawn at
+  random instead, seeded like the other draws. On top of that, `additionalPositionDraws` (K, defaults to 0) further draws place the vehicles at a random
   position inside the cells each; draw k is redrawn if it equals an earlier draw of the same configuration. The
   nine configurations without other vehicles exist only once (there is nothing to vary for them).
 

@@ -164,13 +164,11 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
     return null
   }
 
-  override fun printPostEvaluationResult() {
-    outcomes.forEach { (key, outcome) ->
-      println(
-          "scenario=${key.scenarioConfigId} mutant=${key.mutantId}: accident=${outcome.accidentAny} " +
-              "ticks=${outcome.nTicks} laneChanges=${outcome.nLaneChanges}")
-    }
-  }
+  /**
+   * Prints nothing: STARS calls this after every chunk, and one line per run floods the worker
+   * console. The outcomes are in `scenario_mutant_outcomes`.
+   */
+  override fun printPostEvaluationResult() {}
 
   /** TTC when ego is behind neighbor: `dist / (egoSpeed − neighborSpeed)` when closing. */
   private fun ttcAhead(dist: Double?, neighborSpeed: Double?, egoSpeed: Float): Float? {

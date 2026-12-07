@@ -17,8 +17,6 @@
 
 package tools.aqua.stars.coverage.significance.gridTrafficGenerator
 
-import kotlin.random.Random
-
 /**
  * Represents a closed interval [start, end].
  *
@@ -36,14 +34,6 @@ data class Interval(val start: Float, val end: Float) {
    * @return Center point of the interval.
    */
   fun center(): Float = (start + end) / 2.0f
-
-  /**
-   * Picks a uniformly random value from the interval.
-   *
-   * @param rng Random number generator to use.
-   * @return Picked value from the interval.
-   */
-  fun pick(rng: Random): Float = start + rng.nextFloat() * (end - start)
 
   /**
    * Checks if the interval is non-empty (i.e., start <= end).

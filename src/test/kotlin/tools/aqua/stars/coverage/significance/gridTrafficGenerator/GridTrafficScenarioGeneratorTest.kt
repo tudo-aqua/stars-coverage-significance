@@ -32,6 +32,11 @@ import tools.aqua.stars.coverage.significance.MAX_SPEED_ABOVE_START_SPEED_KMH
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.GridVehicleType.CALM
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.GridVehicleType.NORMAL
 import tools.aqua.stars.coverage.significance.gridTrafficGenerator.GridVehicleType.SPEEDY
+import tools.aqua.stars.coverage.significance.tsc.VEHICLE_BESIDES_MAX_DISTANCE_METERS
+import tools.aqua.stars.coverage.significance.tsc.VEHICLE_IN_BEHIND_MAX_DISTANCE_METERS_TO
+import tools.aqua.stars.coverage.significance.tsc.VEHICLE_IN_BEHIND_MIN_DISTANCE_METERS_FROM
+import tools.aqua.stars.coverage.significance.tsc.VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO
+import tools.aqua.stars.coverage.significance.tsc.VEHICLE_IN_FRONT_MIN_DISTANCE_METERS_FROM
 import tools.aqua.stars.data.sumo.xml.SumoImporter
 
 /** Tests for [GridTrafficScenarioGenerator]. */
@@ -140,14 +145,82 @@ class GridTrafficScenarioGeneratorTest {
     }
   }
 
-  /** Without additional position draws, every vehicle stands at its cell centre. */
+  /** The rows are the TSC's behind, beside and in-front windows around the ego. */
   @Test
-  fun `without additional position draws every vehicle stands at its cell centre`() {
-    val centres = listOf(50.0f, 110.0f, 170.0f)
-    small.generateAll().take(5_000).forEach { scenario ->
-      scenario.placements.forEach { assertEquals(centres[it.row], it.positionMeters) }
-    }
+  fun `the rows match the TSC windows`() {
+    val generator = GridTrafficScenarioGenerator()
+    val ego = (generator.i1Start + generator.i1End) / 2
+    assertEquals(135.0f, ego)
+    assertEquals(ego - VEHICLE_IN_BEHIND_MAX_DISTANCE_METERS_TO, generator.i0Start)
+    assertEquals(ego - VEHICLE_IN_BEHIND_MIN_DISTANCE_METERS_FROM, generator.i0End)
+    assertEquals(ego - VEHICLE_BESIDES_MAX_DISTANCE_METERS, generator.i1Start)
+    assertEquals(ego + VEHICLE_BESIDES_MAX_DISTANCE_METERS, generator.i1End)
+    assertEquals(ego + VEHICLE_IN_FRONT_MIN_DISTANCE_METERS_FROM, generator.i2Start)
+    assertEquals(ego + VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO, generator.i2End)
   }
+
+  /** With the default speeds, every vehicle of every draw-0 scenario stands at its cell centre. */
+  @Test
+  fun `the default draw 0 keeps every vehicle at its cell centre`() {
+    val generator = GridTrafficScenarioGenerator()
+    val centres = centresOf(generator)
+    val statistics = DrawStatistics()
+    var count = 0L
+    generator.generateAll(statistics = statistics).forEach { scenario ->
+      if (count++ % 1_000L == 0L) {
+        scenario.placements.forEach { assertEquals(centres[it.row], it.positionMeters) }
+        assertStartConditions(generator, scenario)
+      }
+    }
+    assertEquals(generator.scenarioCount, count)
+    assertEquals(0L, statistics.centreLaneRedraws)
+  }
+
+  /**
+   * With speeds the rows are not wide enough for, draw 0 keeps a lane at its cell centres when the
+   * centres satisfy the start conditions and draws it at random otherwise; either way the start
+   * conditions hold.
+   */
+  @Test
+  fun `draw 0 moves only the lanes whose centres violate the start conditions`() {
+    // 140 km/h behind 60 km/h: 67.5 m at 22.2 m/s is a 3.0 s time to collision.
+    val generator =
+        small.copy(
+            otherSpeedsKmh = listOf(60, 140), typeBySpeedKmh = mapOf(60 to CALM, 140 to SPEEDY))
+    val centres = centresOf(generator)
+    val statistics = DrawStatistics()
+    generator.generateAll(statistics = statistics).forEach { scenario ->
+      assertStartConditions(generator, scenario)
+      scenario.placements
+          .groupBy { it.lane }
+          .values
+          .forEach { lane ->
+            val centred = lane.map { it.copy(positionMeters = centres[it.row]) }
+            if (startConditionsHold(generator, centred)) {
+              lane.forEach {
+                assertEquals(centres[it.row], it.positionMeters, "$it in ${scenario.id}")
+              }
+            }
+          }
+    }
+    assertTrue(statistics.centreLaneRedraws > 0, "no draw-0 lane violated the start conditions")
+  }
+
+  /** Draw 0 is reproducible, including the lanes it draws at random. */
+  @Test
+  fun `draw 0 is reproducible`() {
+    val generator =
+        small.copy(
+            otherSpeedsKmh = listOf(60, 140), typeBySpeedKmh = mapOf(60 to CALM, 140 to SPEEDY))
+    assertEquals(generator.generateAll().toList(), generator.generateAll().toList())
+  }
+
+  /** The cell centres of [generator], by row. */
+  private fun centresOf(generator: GridTrafficScenarioGenerator): List<Float> =
+      listOf(
+          (generator.i0Start + generator.i0End) / 2,
+          (generator.i1Start + generator.i1End) / 2,
+          (generator.i2Start + generator.i2End) / 2)
 
   /** Invalid configurations are rejected. */
   @Test
@@ -207,11 +280,9 @@ class GridTrafficScenarioGeneratorTest {
   }
 
   /**
-   * Asserts that every vehicle of [scenario] lies in its cell on the 0.1 m grid and, for a
-   * randomized draw (`positionDrawIndex > 0`), that consecutive vehicles on a lane keep
-   * [GridTrafficScenarioGenerator.minStartGapMeters] and
-   * [GridTrafficScenarioGenerator.minStartTtcSeconds]. Draw 0 always places every vehicle at its
-   * cell centre, so the start conditions do not apply to it.
+   * Asserts that every vehicle of [scenario] lies in its cell on the 0.1 m grid and that
+   * consecutive vehicles on every lane keep [GridTrafficScenarioGenerator.minStartGapMeters] and
+   * [GridTrafficScenarioGenerator.minStartTtcSeconds], in every draw including draw 0.
    */
   private fun assertStartConditions(
       generator: GridTrafficScenarioGenerator,
@@ -219,33 +290,39 @@ class GridTrafficScenarioGeneratorTest {
   ) {
     val rows =
         listOf(
-            generator.i0Start..generator.i0End,
-            generator.i1Start..generator.i1End,
-            generator.i2Start..generator.i2End)
+            generator.i0Start..<generator.i0End,
+            generator.i1Start..<generator.i1End,
+            generator.i2Start..<generator.i2End)
     scenario.placements.forEach { spawn ->
       assertTrue(spawn.positionMeters in rows[spawn.row], "$spawn outside its row")
       val tenths = spawn.positionMeters * 10
       assertTrue(abs(tenths - tenths.roundToInt()) < 1e-3, "$spawn not on the 0.1 m grid")
     }
-    if (scenario.positionDrawIndex == 0) return
     scenario.placements
         .groupBy { it.lane }
         .values
         .forEach { lane ->
-          lane
-              .sortedBy { it.positionMeters }
-              .zipWithNext()
-              .forEach { (follower, leader) ->
-                val gap =
-                    leader.positionMeters - follower.positionMeters - generator.vehicleLengthMeters
-                assertTrue(gap >= generator.minStartGapMeters - 1e-6, "gap $gap in ${scenario.id}")
-                val closingSpeedMps = follower.placementSpeedMps - leader.placementSpeedMps
-                if (closingSpeedMps > 1e-9) {
-                  assertTrue(
-                      gap / closingSpeedMps >= generator.minStartTtcSeconds - 1e-6,
-                      "time to collision ${gap / closingSpeedMps} in ${scenario.id}")
-                }
-              }
+          assertTrue(startConditionsHold(generator, lane), "start conditions in ${scenario.id}")
         }
   }
+
+  /**
+   * Whether consecutive vehicles of [lane] (one lane's spawns) keep the minimum start gap and time
+   * to collision of [generator].
+   */
+  private fun startConditionsHold(
+      generator: GridTrafficScenarioGenerator,
+      lane: List<Spawn>,
+  ): Boolean =
+      lane
+          .sortedBy { it.positionMeters }
+          .zipWithNext()
+          .all { (follower, leader) ->
+            val gap =
+                leader.positionMeters - follower.positionMeters - generator.vehicleLengthMeters
+            val closingSpeedMps = follower.placementSpeedMps - leader.placementSpeedMps
+            gap >= generator.minStartGapMeters - 1e-6 &&
+                (closingSpeedMps <= 1e-9 ||
+                    gap / closingSpeedMps >= generator.minStartTtcSeconds - 1e-6)
+          }
 }

@@ -37,8 +37,14 @@ const val LANE_INDEX_LEFT = 2
 const val VEHICLE_BESIDES_MAX_DISTANCE_METERS = 10.0f
 /** Minimum distance in meters to consider a vehicle as being "in front" of the ego vehicle. */
 const val VEHICLE_IN_FRONT_MIN_DISTANCE_METERS_FROM = VEHICLE_BESIDES_MAX_DISTANCE_METERS
-/** Maximum distance in meters to consider a vehicle as being "in front" of the ego vehicle. */
-const val VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO = 100.0f
+/**
+ * Maximum distance in meters to consider a vehicle as being "in front" of the ego vehicle.
+ *
+ * Also bounds the speed grid's ahead and behind cells. 135 m puts their centres 72.5 m from the
+ * ego, which keeps a time to collision of at least 4 s at the grid's highest closing speed (60
+ * km/h, 67.5 m bumper gap), so every vehicle of position draw 0 can stand at its cell centre.
+ */
+const val VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO = 135.0f
 /** Minimum distance in meters to consider a vehicle as being "in behind" of the ego vehicle. */
 const val VEHICLE_IN_BEHIND_MIN_DISTANCE_METERS_FROM = VEHICLE_BESIDES_MAX_DISTANCE_METERS
 /** Maximum distance in meters to consider a vehicle as being "in behind" of the ego vehicle. */

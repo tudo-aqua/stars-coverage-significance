@@ -39,7 +39,7 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
  * lanes. The ego sits in the middle row at the centre of the middle interval. A configuration fixes
  * the ego lane, the ego speed and the content of the other eight cells: empty, or a vehicle with
  * one of [otherSpeedsKmh], whose type follows from [typeBySpeedKmh]. All configurations are
- * enumerated. Draw 0 of a configuration always places every vehicle at its cell centre; each of the
+ * enumerated. Draw 0 of a configuration places the vehicles at their cell centres; each of the
  * [additionalPositionDraws] draws on top of that places the vehicles at a different random position
  * inside the cells.
  *
@@ -48,10 +48,13 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
  * [cellIndex] order, is one base-(1 + S) digit of `pattern`, with S the number of [otherSpeedsKmh]:
  * 0 for an empty cell and k for the k-th speed.
  *
- * Positions beyond draw 0 are drawn uniformly inside the cells and rounded to 0.1 m. On every lane,
- * consecutive vehicles (the ego included) must start with a bumper gap of at least
- * [minStartGapMeters] and a time to collision of at least [minStartTtcSeconds]; otherwise the lane
- * is drawn again.
+ * The rows match the TSC's behind, beside and in-front windows (`tsc/predicates.kt`): with the
+ * defaults, the ego stands at 135 m, the behind row covers
+ * [0, 125) m, the beside row [125, 145) m and the ahead row [145, 270) m. Random positions are drawn uniformly on the 0.1 m grid inside these half-open rows. On every lane, consecutive vehicles (the ego included) must start with a bumper gap of at least [minStartGapMeters]
+ * and a time to collision of at least [minStartTtcSeconds]; otherwise the lane is drawn again. The
+ * default rows are wide enough for the cell centres to satisfy this for every default
+ * configuration; with other speeds, a lane of draw 0 whose centres violate it is drawn at random
+ * instead.
  *
  * @property egoSpeedsKmh Start speeds of the ego in km/h.
  * @property otherSpeedsKmh Start speeds of the other vehicles in km/h.
@@ -83,14 +86,18 @@ data class GridTrafficScenarioGenerator(
     val maxAttempts: Int = 1000,
     val seed: Int = SEED,
     val i0Start: Float = 0.0f,
-    val i0End: Float = VEHICLE_IN_BEHIND_MAX_DISTANCE_METERS_TO,
+    val i0End: Float =
+        i0Start + VEHICLE_IN_BEHIND_MAX_DISTANCE_METERS_TO -
+            VEHICLE_IN_BEHIND_MIN_DISTANCE_METERS_FROM,
     val i1Start: Float = i0End,
     val i1End: Float =
         i1Start +
             VEHICLE_IN_BEHIND_MIN_DISTANCE_METERS_FROM +
             VEHICLE_IN_FRONT_MIN_DISTANCE_METERS_FROM,
     val i2Start: Float = i1End,
-    val i2End: Float = i2Start + VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO,
+    val i2End: Float =
+        i2Start + VEHICLE_IN_FRONT_MAX_DISTANCE_METERS_TO -
+            VEHICLE_IN_FRONT_MIN_DISTANCE_METERS_FROM,
 ) {
   init {
     requireDistinctPositive(egoSpeedsKmh, "egoSpeedsKmh")
@@ -250,9 +257,7 @@ data class GridTrafficScenarioGenerator(
       draw: Int,
       statistics: DrawStatistics?,
   ): Map<Int, Float> {
-    if (draw == 0) {
-      return configuration.speedByCell.keys.associateWith { rowIntervals[it / GRID_SIZE].center() }
-    }
+    if (draw == 0) return centredPositions(configuration, statistics)
     val earlierDraws = (0 until draw).map { positionsOf(configuration, it, statistics = null) }
     repeat(maxAttempts) { attempt ->
       val rng = Random(seedFor(configuration.index, draw, attempt))
@@ -265,19 +270,48 @@ data class GridTrafficScenarioGenerator(
             "all $maxAttempts attempts")
   }
 
+  /**
+   * Positions of draw 0: every lane keeps its cell centres if they satisfy the start conditions; a
+   * lane whose centres violate them is drawn at random like a lane of a later draw.
+   */
+  private fun centredPositions(
+      configuration: Configuration,
+      statistics: DrawStatistics?,
+  ): Map<Int, Float> {
+    val rng = Random(seedFor(configuration.index, draw = 0, attempt = 0))
+    return buildMap {
+      occupiedCellsByLane(configuration).forEach { (lane, cells) ->
+        val centres = cells.associateWith { rowIntervals[it / GRID_SIZE].center() }
+        if (startConditionsHold(configuration, lane, centres)) {
+          putAll(centres)
+        } else {
+          statistics?.let { it.centreLaneRedraws++ }
+          putAll(drawLane(configuration, lane, cells, rng, statistics))
+        }
+      }
+    }
+  }
+
   private fun drawPositions(
       configuration: Configuration,
       rng: Random,
       statistics: DrawStatistics?,
   ): Map<Int, Float> = buildMap {
-    for (lane in 0 until GRID_SIZE) {
-      val cells =
-          (BOTTOM_ROW..TOP_ROW)
-              .map { row -> cellIndex(row, lane) }
-              .filter { it in configuration.speedByCell }
-      if (cells.isNotEmpty()) putAll(drawLane(configuration, lane, cells, rng, statistics))
+    occupiedCellsByLane(configuration).forEach { (lane, cells) ->
+      putAll(drawLane(configuration, lane, cells, rng, statistics))
     }
   }
+
+  /** Occupied cells (excluding the ego) by lane, in lane order, for lanes with at least one. */
+  private fun occupiedCellsByLane(configuration: Configuration): List<Pair<Int, List<Int>>> =
+      (0 until GRID_SIZE)
+          .map { lane ->
+            lane to
+                (BOTTOM_ROW..TOP_ROW)
+                    .map { row -> cellIndex(row, lane) }
+                    .filter { it in configuration.speedByCell }
+          }
+          .filter { (_, cells) -> cells.isNotEmpty() }
 
   private fun drawLane(
       configuration: Configuration,
@@ -289,9 +323,7 @@ data class GridTrafficScenarioGenerator(
     repeat(maxAttempts) {
       statistics?.let { it.laneDraws++ }
       val positions =
-          cells.associateWith { cell ->
-            roundToPositionStep(rowIntervals[cell / GRID_SIZE].pick(rng))
-          }
+          cells.associateWith { cell -> pickOnPositionGrid(rowIntervals[cell / GRID_SIZE], rng) }
       if (startConditionsHold(configuration, lane, positions)) return positions
       statistics?.let { it.laneRejections++ }
     }
@@ -374,9 +406,16 @@ data class GridTrafficScenarioGenerator(
       }
     }
 
-    private fun roundToPositionStep(positionMeters: Float): Float =
-        (positionMeters * POSITION_STEPS_PER_METER).roundToInt().toFloat() /
-            POSITION_STEPS_PER_METER
+    /**
+     * Picks a uniform position on the 0.1 m grid in `[start, end)` of [interval]. The end stays
+     * excluded, like in the TSC's half-open windows, so a drawn vehicle never lands on the boundary
+     * that belongs to the neighbouring cell.
+     */
+    private fun pickOnPositionGrid(interval: Interval, rng: Random): Float {
+      val firstStep = (interval.start * POSITION_STEPS_PER_METER).roundToInt()
+      val endStep = (interval.end * POSITION_STEPS_PER_METER).roundToInt()
+      return (firstStep + rng.nextInt(endStep - firstStep)).toFloat() / POSITION_STEPS_PER_METER
+    }
 
     private fun power(base: Int, exponent: Int): Long {
       var result = 1L
@@ -401,14 +440,18 @@ data class GridTrafficScenarioGenerator(
  * @property laneRejections Number of drawn lanes that violated the start conditions.
  * @property duplicateDraws Number of position draws that equalled an earlier draw of their
  *   configuration.
+ * @property centreLaneRedraws Number of lanes of draw 0 whose cell centres violated the start
+ *   conditions and were therefore drawn at random.
  */
 class DrawStatistics(
     var laneDraws: Long = 0L,
     var laneRejections: Long = 0L,
     var duplicateDraws: Long = 0L,
+    var centreLaneRedraws: Long = 0L,
 ) {
   override fun toString(): String =
       "$laneDraws lane draws, $laneRejections rejected by the start conditions " +
           "(${"%.1f".format(Locale.US, 100.0 * laneRejections / laneDraws.coerceAtLeast(1))}%), " +
-          "$duplicateDraws duplicate position draws"
+          "$duplicateDraws duplicate position draws, $centreLaneRedraws draw-0 lanes moved off " +
+          "their cell centres by the start conditions"
 }
