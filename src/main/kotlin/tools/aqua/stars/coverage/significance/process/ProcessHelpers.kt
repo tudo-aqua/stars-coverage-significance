@@ -22,15 +22,22 @@ import kotlin.system.exitProcess
 
 /** Helper functions for starting processes. */
 object ProcessHelpers {
+  /** Default maximum Java heap of a started process, in MiB. */
+  const val DEFAULT_MAX_HEAP_MIB = 6_144
 
   /**
    * Starts a Java process with the specified main class and arguments.
    *
    * @param mainClass The fully qualified name of the main class to run.
    * @param args The arguments to pass to the main class.
+   * @param maxHeapMib Maximum Java heap of the process in MiB (`-Xmx`).
    * @return The started process.
    */
-  fun startJavaProcess(mainClass: String, args: List<String>): Process {
+  fun startJavaProcess(
+      mainClass: String,
+      args: List<String>,
+      maxHeapMib: Int = DEFAULT_MAX_HEAP_MIB,
+  ): Process {
     val javaBin = Paths.get(System.getProperty("java.home"), "bin", "java").toString()
     val classpath = System.getProperty("java.class.path")
 
@@ -41,7 +48,7 @@ object ProcessHelpers {
     val cmd = buildList {
       add(javaBin)
       if (javaLibraryPathArg != null) add(javaLibraryPathArg)
-      add("-Xmx6g")
+      add("-Xmx${maxHeapMib}m")
       add("-cp")
       add(classpath)
       add(mainClass)

@@ -17,53 +17,105 @@
 
 package tools.aqua.stars.coverage.significance
 
+import java.time.Duration
+import java.time.Instant
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
 import tools.aqua.stars.coverage.significance.db.repositories.EvaluationRunsRepository
-import tools.aqua.stars.coverage.significance.process.NamedProcess
-import tools.aqua.stars.coverage.significance.process.ProcessGroupRunner
+import tools.aqua.stars.coverage.significance.db.repositories.MutantScenarioChunkJobsRepository
+import tools.aqua.stars.coverage.significance.process.ProcessHelpers
+import tools.aqua.stars.coverage.significance.process.WorkerLifecycle
+import tools.aqua.stars.coverage.significance.process.WorkerSupervisor
+import tools.aqua.stars.coverage.significance.workers.DEFAULT_MAX_CHUNKS_PER_WORKER
+import tools.aqua.stars.coverage.significance.workers.DEFAULT_MAX_WORKER_RSS_MIB
+import tools.aqua.stars.coverage.significance.workers.MAX_CHUNK_ATTEMPTS
 import tools.aqua.stars.coverage.significance.workers.startEvaluationWorkerProcess
 
+/** Default memory (MiB) kept free of evaluation workers for the OS, PostgreSQL and the launcher. */
+private const val DEFAULT_RESERVED_MEMORY_MIB = 32_768
+
+/** Default age (minutes) after which a `RUNNING` chunk job counts as abandoned by its worker. */
+private const val DEFAULT_STALE_JOB_MINUTES = 30
+
 /**
- * Main entry point for running evaluation workers in parallel.
+ * Main entry point for running evaluation workers in parallel on this host.
  *
- * @param args Command line arguments. Supports: --bufferProcessors=<number> : Number of processors
- *   to reserve for buffering (default: 0).
+ * The number of workers is the number of processors minus `bufferProcessors`, but no more than fit
+ * into the host's memory: `(total memory - reservedMemoryMib) / maxWorkerRssMib`. A
+ * [WorkerSupervisor] keeps them running: a worker that retires itself (after `maxChunksPerWorker`
+ * chunks or above `maxWorkerRssMib` resident memory) or crashes is replaced, and every few minutes
+ * `RUNNING` jobs older than `staleJobMinutes` go back to the queue, since a killed worker never
+ * releases its job itself.
+ *
+ * @param args Command line arguments, all optional: `--bufferProcessors` (processors to leave free,
+ *   default 0), `--workerHeapMib` (default [ProcessHelpers.DEFAULT_MAX_HEAP_MIB]),
+ *   `--maxWorkerRssMib` (default [DEFAULT_MAX_WORKER_RSS_MIB]), `--maxChunksPerWorker` (default
+ *   [DEFAULT_MAX_CHUNKS_PER_WORKER]), `--reservedMemoryMib` (default [DEFAULT_RESERVED_MEMORY_MIB])
+ *   and `--staleJobMinutes` (default [DEFAULT_STALE_JOB_MINUTES]).
  */
 @Suppress("ThrowingExceptionInMain")
 fun main(args: Array<String>) {
   val bufferProcessors = parseIntArg(args, "--bufferProcessors", 0).coerceAtLeast(0)
-  val parallelism = (Runtime.getRuntime().availableProcessors() - bufferProcessors).coerceAtLeast(1)
-  println("Starting evaluation with parallelism=$parallelism (bufferProcessors=$bufferProcessors).")
+  val workerHeapMib = parseIntArg(args, "--workerHeapMib", ProcessHelpers.DEFAULT_MAX_HEAP_MIB)
+  val maxWorkerRssMib =
+      parseIntArg(args, "--maxWorkerRssMib", DEFAULT_MAX_WORKER_RSS_MIB.toInt()).toLong()
+  val maxChunksPerWorker = parseIntArg(args, "--maxChunksPerWorker", DEFAULT_MAX_CHUNKS_PER_WORKER)
+  val reservedMemoryMib = parseIntArg(args, "--reservedMemoryMib", DEFAULT_RESERVED_MEMORY_MIB)
+  val staleJobMinutes = parseIntArg(args, "--staleJobMinutes", DEFAULT_STALE_JOB_MINUTES)
+  require(workerHeapMib > 0 && maxChunksPerWorker > 0 && staleJobMinutes > 0) {
+    "workerHeapMib, maxChunksPerWorker and staleJobMinutes must be positive"
+  }
+  require(maxWorkerRssMib > workerHeapMib) {
+    "maxWorkerRssMib ($maxWorkerRssMib) must exceed workerHeapMib ($workerHeapMib): resident " +
+        "memory includes the heap"
+  }
+
+  val processorBound = (Runtime.getRuntime().availableProcessors() - bufferProcessors)
+  val totalMemoryMib = WorkerLifecycle.totalMemoryMib()
+  val memoryBound =
+      totalMemoryMib?.let { ((it - reservedMemoryMib) / maxWorkerRssMib).toInt() } ?: Int.MAX_VALUE
+  val parallelism = minOf(processorBound, memoryBound).coerceAtLeast(1)
+  println(
+      "Starting evaluation with parallelism=$parallelism (processors-bufferProcessors=" +
+          "$processorBound, memory bound=${if (totalMemoryMib == null) "unknown" else memoryBound}" +
+          " from ${totalMemoryMib ?: "unknown"} MiB total and $reservedMemoryMib MiB reserved), " +
+          "workerHeapMib=$workerHeapMib, maxWorkerRssMib=$maxWorkerRssMib, " +
+          "maxChunksPerWorker=$maxChunksPerWorker, staleJobMinutes=$staleJobMinutes.")
+
   DbBootstrap.connect()
   val evaluationRunId =
       EvaluationRunsRepository.getLatest()?.id
           ?: error("No evaluation run found; cannot start evaluation workers.")
 
-  val processes: List<NamedProcess> =
-      (0 until parallelism).map { idx ->
-        NamedProcess(
-            name = "worker-$idx",
-            process =
-                startEvaluationWorkerProcess(
-                    workerId = "worker-$idx", evaluationRunId = evaluationRunId))
+  val supervisor =
+      WorkerSupervisor(
+          label = "evaluation worker",
+          slots = parallelism,
+          housekeeping = {
+            val (requeued, failed) =
+                MutantScenarioChunkJobsRepository.requeueStaleJobs(
+                    runId = evaluationRunId,
+                    claimedBefore = Instant.now() - Duration.ofMinutes(staleJobMinutes.toLong()),
+                    maxAttempts = MAX_CHUNK_ATTEMPTS)
+            if (requeued + failed > 0) {
+              System.err.println(
+                  "Stale chunk jobs (claimed over $staleJobMinutes min ago): $requeued requeued, " +
+                      "$failed failed after $MAX_CHUNK_ATTEMPTS attempts.")
+            }
+          },
+      ) { slot, generation ->
+        startEvaluationWorkerProcess(
+            workerId = WorkerLifecycle.workerId(slot, generation),
+            evaluationRunId = evaluationRunId,
+            maxHeapMib = workerHeapMib,
+            maxChunks = maxChunksPerWorker,
+            maxRssMib = maxWorkerRssMib)
       }
-  try {
-    ProcessGroupRunner.awaitAll(groupLabel = "evaluation worker", processes = processes)
-  } catch (e: InterruptedException) {
-    Thread.currentThread().interrupt()
-    processes.toList().forEach { it.killProcessTree() }
-    throw e
+
+  check(supervisor.run()) {
+    "At least one evaluation worker slot was given up after repeated crashes at start-up."
   }
 }
 
-/**
- * Parses the parallelism argument from the command line arguments.
- *
- * @param args Command line arguments.
- * @param longName The long name of the argument to parse (e.g., "--parallelism").
- * @param defaultValue The default value to return if the argument is not provided or invalid.
- * @return The parsed parallelism value, or the default value of 4 if not provided or invalid.
- */
 private fun parseIntArg(args: Array<String>, longName: String, defaultValue: Int): Int {
   // Supports: --name=123  and  --name 123
   args

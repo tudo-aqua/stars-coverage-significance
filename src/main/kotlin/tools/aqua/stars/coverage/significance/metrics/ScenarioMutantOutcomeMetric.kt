@@ -134,9 +134,10 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
     return null
   }
 
+  /** Writes the outcomes of all runs of this evaluation (one chunk) in a single transaction. */
   override fun postEvaluate(): Any? {
-    outcomes.forEach { (key, outcome) ->
-      ScenarioMutantOutcomesRepository.upsert(
+    ScenarioMutantOutcomesRepository.upsertAll(
+        outcomes.map { (key, outcome) ->
           ScenarioMutantOutcomeEntry(
               scenarioConfigId = key.scenarioConfigId,
               mutantId = key.mutantId,
@@ -159,8 +160,8 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
               nLaneChanges = outcome.nLaneChanges,
               nTicks = outcome.nTicks,
               nRuns = 1L,
-              lcWindowTicks = LC_WINDOW_TICKS.toInt()))
-    }
+              lcWindowTicks = LC_WINDOW_TICKS.toInt())
+        })
     return null
   }
 

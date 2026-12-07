@@ -157,6 +157,26 @@ object ScenarioStartingConfigurationRepository {
         .map { it[scenarios.id].value }
   }
 
+  /**
+   * Returns the entries whose sequence numbers lie in [seqFrom] to [seqTo], inclusive, in ascending
+   * order of their sequence numbers, with one query instead of one per sequence number.
+   *
+   * @param seqFrom The starting sequence number (inclusive).
+   * @param seqTo The ending sequence number (inclusive).
+   * @return The entries in the range; a sequence number without a stored entry is simply absent.
+   */
+  fun getBySequenceRange(seqFrom: Long, seqTo: Long): List<ScenarioStartingConfigurationEntry> =
+      db {
+        scenarios
+            .selectAll()
+            .where {
+              (scenarios.sequenceNumber greaterEq seqFrom) and
+                  (scenarios.sequenceNumber lessEq seqTo)
+            }
+            .orderBy(scenarios.sequenceNumber to SortOrder.ASC)
+            .map { it.toEntry() }
+      }
+
   private fun ResultRow.toEntry(): ScenarioStartingConfigurationEntry =
       ScenarioStartingConfigurationEntry(
           id = this[scenarios.id].value,

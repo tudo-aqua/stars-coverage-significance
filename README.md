@@ -217,11 +217,29 @@ docker compose -p stars up -d
 docker run stars-evaluation:latest ./gradlew --no-daemon runEvaluation
 ```
 
-`RunEvaluation.kt` parses `--bufferProcessors` from `main(args)`, so you can pass it via the Gradle `--args` flag:
+`RunEvaluation.kt` parses its options from `main(args)`, so you can pass them via the Gradle `--args` flag:
 
 ```bash
 docker run stars-evaluation:latest ./gradlew --no-daemon runEvaluation --args="--bufferProcessors=2"
 ```
+
+The number of workers per host is the smaller of two bounds:
+
+- processors: the number of processors minus `--bufferProcessors` (default 0);
+- memory: (total memory − `--reservedMemoryMib`) / `--maxWorkerRssMib`, with defaults of 32,768 MiB reserved
+  and 10,240 MiB per worker.
+
+Each worker runs with `--workerHeapMib` of Java heap (default 6,144). It retires after `--maxChunksPerWorker`
+chunks (default 1,000), or earlier once its resident memory exceeds `--maxWorkerRssMib`, and a fresh process
+replaces it. Every 5 minutes, chunk jobs left `RUNNING` for more than `--staleJobMinutes` (default 30) go back to
+the queue. On a host that also runs PostgreSQL, reserve memory for it as well, for example:
+
+```bash
+docker run stars-evaluation:latest ./gradlew --no-daemon runEvaluation --args="--bufferProcessors=2 --reservedMemoryMib=65536"
+```
+
+The memory bound reads `/proc/meminfo`, i.e. the host's memory. If the container is started with a `--memory`
+limit, set `--reservedMemoryMib` so that the bound fits that limit.
 
 ### Run the highway analysis
 

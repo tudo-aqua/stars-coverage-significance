@@ -18,8 +18,8 @@
 package tools.aqua.stars.coverage.significance.workers
 
 import java.sql.SQLException
-import kotlin.collections.map
 import kotlin.random.Random
+import kotlin.system.exitProcess
 import org.jetbrains.exposed.exceptions.ExposedSQLException
 import tools.aqua.stars.core.evaluation.TSCEvaluation
 import tools.aqua.stars.core.evaluation.TickSequence
@@ -28,23 +28,48 @@ import tools.aqua.stars.core.hooks.defaulthooks.MinTicksPerTickSequenceHook
 import tools.aqua.stars.coverage.significance.BUFFER_SIZE
 import tools.aqua.stars.coverage.significance.MAX_LENGTH_OF_SCENARIO_IN_SECONDS
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
-import tools.aqua.stars.coverage.significance.db.db
 import tools.aqua.stars.coverage.significance.db.repositories.EvaluationRunsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.MutantScenarioChunkJobsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.hooks.MaxSecondsEvaluationHook
 import tools.aqua.stars.coverage.significance.metrics.ScenarioMutantOutcomeMetric
+import tools.aqua.stars.coverage.significance.process.ProcessHelpers
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.installParentDeathWatcher
 import tools.aqua.stars.coverage.significance.process.ProcessHelpers.startJavaProcess
+import tools.aqua.stars.coverage.significance.process.WorkerLifecycle
 import tools.aqua.stars.coverage.significance.tsc.trivialTsc
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TimeStep
 import tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector
 
+/** Attempts of a chunk job before it is marked `FAILED`. */
+const val MAX_CHUNK_ATTEMPTS = 3
+
+/** Default number of chunks after which an evaluation worker retires itself. */
+const val DEFAULT_MAX_CHUNKS_PER_WORKER = 1_000
+
+/**
+ * Default resident memory (MiB) above which an evaluation worker retires itself after its current
+ * chunk. Above the default heap of [ProcessHelpers.DEFAULT_MAX_HEAP_MIB], since resident memory
+ * also counts the JVM's own and libsumo's native memory.
+ */
+const val DEFAULT_MAX_WORKER_RSS_MIB = 10_240L
+
 /**
  * Entry point for the evaluation worker.
  *
- * @param args Command-line arguments: --workerId=<workerId> --runId=<runId>
+ * The worker claims and evaluates chunk jobs until the queue is empty, then exits with
+ * [WorkerLifecycle.EXIT_QUEUE_EMPTY]. It retires itself earlier, with
+ * [WorkerLifecycle.EXIT_RECYCLE], after `maxChunks` chunks or as soon as its resident memory
+ * exceeds `maxRssMib` between two chunks, so that its supervisor replaces it with a fresh process.
+ * This bounds memory that grows outside the Java heap, which `-Xmx` cannot: in the first full run
+ * the workers grew until the kernel's OOM killer killed them one by one and the hosts became
+ * unreachable. Recycling does not change any outcome, since every run reloads SUMO with the same
+ * seed and creates a fresh controller.
+ *
+ * @param args Command-line arguments: `--workerId=<id> --runId=<id>`, optionally `--maxChunks=<n>`
+ *   (default [DEFAULT_MAX_CHUNKS_PER_WORKER]) and `--maxRssMib=<n>` (default
+ *   [DEFAULT_MAX_WORKER_RSS_MIB]).
  */
 fun main(args: Array<String>) {
   installParentDeathWatcher(args)
@@ -59,11 +84,15 @@ fun main(args: Array<String>) {
 
   val workerId = CliArgs.requireString(finalArgs, "workerId")
   val runId = CliArgs.requireInt(finalArgs, "runId")
+  val maxChunks = CliArgs.optionalInt(finalArgs, "maxChunks") ?: DEFAULT_MAX_CHUNKS_PER_WORKER
+  val maxRssMib =
+      CliArgs.optionalString(finalArgs, "maxRssMib")?.toLong() ?: DEFAULT_MAX_WORKER_RSS_MIB
 
+  var chunks = 0
   while (true) {
     val job =
         MutantScenarioChunkJobsRepository.claimNextChunkJob(runId = runId, workerId = workerId)
-            ?: break
+            ?: exitProcess(WorkerLifecycle.EXIT_QUEUE_EMPTY)
 
     checkNotNull(job.jobId) { "No chunk job found for runId=$runId and workerId=$workerId" }
 
@@ -88,16 +117,17 @@ fun main(args: Array<String>) {
       val libsumoDynamicDataCollector = LibsumoDynamicDataCollector()
       val tickSequences = mutableListOf<TickSequence<TimeStep>>()
       val controllerErrors = mutableListOf<String>()
-      val scenarios = db {
-        (job.seqFrom..job.seqTo).map {
-          ScenarioStartingConfigurationRepository.getBySequenceNumber(it)
-        }
+      val scenarios =
+          ScenarioStartingConfigurationRepository.getBySequenceRange(job.seqFrom, job.seqTo)
+      val expectedCount = job.seqTo - job.seqFrom + 1
+      if (scenarios.size.toLong() != expectedCount) {
+        val found = scenarios.mapNotNull { it.sequenceNumber }.toSet()
+        val missing = (job.seqFrom..job.seqTo).filter { it !in found }
+        System.err.println(
+            "[$workerId] job ${job.jobId}: ${missing.size} of $expectedCount scenarios missing " +
+                "(seq ${missing.joinToString()})")
       }
-      scenarios.forEachIndexed { index, scenario ->
-        if (scenario == null) {
-          System.err.println("scenario missing for index=$index")
-          return@forEachIndexed
-        }
+      scenarios.forEach { scenario ->
         val runResult =
             libsumoDynamicDataCollector.runGeneratedScenario(
                 runId = runId,
@@ -140,6 +170,15 @@ fun main(args: Array<String>) {
       System.err.println("[$workerId] job failed: ${exception.message}")
       requeueAfterFailure(job.jobId, exception.stackTraceToString(), workerId)
     }
+
+    chunks++
+    val rssMib = WorkerLifecycle.residentMemoryMib()
+    if (chunks >= maxChunks || (rssMib != null && rssMib > maxRssMib)) {
+      System.err.println(
+          "[$workerId] retiring after $chunks chunk(s) at ${rssMib ?: "unknown"} MiB resident " +
+              "memory (limits: $maxChunks chunks, $maxRssMib MiB).")
+      exitProcess(WorkerLifecycle.EXIT_RECYCLE)
+    }
   }
 }
 
@@ -163,7 +202,7 @@ fun main(args: Array<String>) {
  */
 private fun requeueAfterFailure(jobId: Long, error: String, workerId: String) {
   try {
-    MutantScenarioChunkJobsRepository.markFailedOrRequeue(jobId, error, maxAttempts = 3)
+    MutantScenarioChunkJobsRepository.markFailedOrRequeue(jobId, error, MAX_CHUNK_ATTEMPTS)
   } catch (e: SQLException) {
     System.err.println(
         "[$workerId] failed to record job failure (DB still unavailable?): ${e.message}")
@@ -176,14 +215,26 @@ private fun requeueAfterFailure(jobId: Long, error: String, workerId: String) {
  *
  * @param workerId The ID of the worker.
  * @param evaluationRunId The ID of the evaluation run.
+ * @param maxHeapMib Maximum Java heap of the worker in MiB.
+ * @param maxChunks Chunks after which the worker retires itself.
+ * @param maxRssMib Resident memory in MiB above which the worker retires itself.
  * @return The started process.
  */
-fun startEvaluationWorkerProcess(workerId: String, evaluationRunId: Int): Process =
+fun startEvaluationWorkerProcess(
+    workerId: String,
+    evaluationRunId: Int,
+    maxHeapMib: Int = ProcessHelpers.DEFAULT_MAX_HEAP_MIB,
+    maxChunks: Int = DEFAULT_MAX_CHUNKS_PER_WORKER,
+    maxRssMib: Long = DEFAULT_MAX_WORKER_RSS_MIB,
+): Process =
     startJavaProcess(
         mainClass = "tools.aqua.stars.coverage.significance.workers.EvaluationWorkerKt",
         args =
             listOf(
                 "--workerId=$workerId",
                 "--runId=$evaluationRunId",
+                "--maxChunks=$maxChunks",
+                "--maxRssMib=$maxRssMib",
                 "--parentPid=${ProcessHandle.current().pid()}",
-            ))
+            ),
+        maxHeapMib = maxHeapMib)

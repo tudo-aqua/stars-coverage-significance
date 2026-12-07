@@ -232,6 +232,21 @@ Roadmap items 1 to 3 are implemented, item 4 up to its benchmark; items 5 to 8 a
     the job done. Whether a thrown controller counts as a kill or disqualifies the mutant is an item-7 question.
   - Any other per-chunk failure in the evaluation worker requeues the chunk (three attempts, then `FAILED`) instead
     of killing the worker process.
+  - The first full run (started 2026-12-03) ran its hosts out of memory: the worker processes grew beyond their
+    6 GiB heap until the kernel's OOM killer killed them one by one (from about 21 h into the run), the hosts
+    became unreachable over SSH, and by 50% only 52 of about 141 workers were left. Each killed worker's chunk
+    stayed `RUNNING` (103 such jobs), and the launcher restarted none of them. The run was paused on 2026-12-07
+    by setting the `PENDING` jobs to `FAILED`. Since then:
+    - every worker retires itself after `--maxChunksPerWorker` chunks (default 1,000) or, between two chunks,
+      above `--maxWorkerRssMib` resident memory (default 10,240 MiB), and is replaced by a fresh process;
+      recycling changes no outcome, since every run reloads SUMO with the same seed;
+    - `RunEvaluation` starts no more workers than fit into `(total memory - --reservedMemoryMib) /
+      --maxWorkerRssMib` (default 32,768 MiB reserved), replaces crashed or killed workers, logs each exit as it
+      happens, and gives a slot up only after five crashes in a row within 10 minutes of start-up;
+    - every 5 minutes it returns `RUNNING` jobs claimed more than `--staleJobMinutes` ago (default 30) to the
+      queue, or marks them `FAILED` after three attempts;
+    - the outcomes of a chunk are written in one transaction instead of one per run, and the worker no longer
+      prints a line per run.
   - Open: the benchmark (same outcomes as a full-length run on a sample, time per run in `NOTES.md`).
 
 - **Autopilot v2 (item 5).**

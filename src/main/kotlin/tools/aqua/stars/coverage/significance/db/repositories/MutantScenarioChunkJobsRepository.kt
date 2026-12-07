@@ -205,24 +205,14 @@ object MutantScenarioChunkJobsRepository {
    * @param maxAttempts The maximum number of attempts before marking as failed.
    */
   fun markFailedOrRequeue(jobId: Long, error: String, maxAttempts: Int) = transaction {
-    val truncated = error.take(MAX_ERROR_TEXT_CHARS)
-
     val row =
         MutantScenarioChunkJobsTable.select(attempts, MutantScenarioChunkJobsTable.errorText)
             .where { MutantScenarioChunkJobsTable.id eq jobId }
             .forUpdate()
             .singleOrNull()
-    val currentAttempt = row?.get(attempts) ?: 0
-    val previousErrorText = row?.get(MutantScenarioChunkJobsTable.errorText)
-
-    val appendedErrorText = buildString {
-      if (previousErrorText != null) {
-        append(previousErrorText)
-        append("\n\n")
-      }
-      append("--- Attempt $currentAttempt ---\n")
-      append(truncated)
-    }
+    val appendedErrorText =
+        appendAttemptError(
+            row?.get(MutantScenarioChunkJobsTable.errorText), row?.get(attempts) ?: 0, error)
 
     // Retry path: only if attempts < maxAttempts
     val retried =
@@ -247,4 +237,71 @@ object MutantScenarioChunkJobsRepository {
       }
     }
   }
+
+  /**
+   * Returns the jobs of a worker that is gone to the queue: every `RUNNING` job of [runId] claimed
+   * before [claimedBefore] goes back to `PENDING`, or to `FAILED` once it has used [maxAttempts].
+   *
+   * A worker killed mid-chunk (by the OOM killer, a native crash in libsumo, or a lost host) never
+   * reaches [markDone] or [markFailedOrRequeue], so without this its job would stay `RUNNING`
+   * forever. The stale rows are locked with `SKIP LOCKED` before they are changed, so supervisors
+   * on several hosts can run this concurrently. A worker that is merely slow and finishes after its
+   * job was requeued is harmless: its outcomes are upserts, which the rerun overwrites.
+   *
+   * @param runId The run whose jobs to check.
+   * @param claimedBefore Jobs claimed before this instant count as stale.
+   * @param maxAttempts Attempts after which a stale job fails instead of being requeued.
+   * @return The number of requeued and the number of failed jobs.
+   */
+  fun requeueStaleJobs(runId: Int, claimedBefore: Instant, maxAttempts: Int): Pair<Int, Int> =
+      transaction {
+        val stale =
+            MutantScenarioChunkJobsTable.select(
+                    MutantScenarioChunkJobsTable.id,
+                    attempts,
+                    MutantScenarioChunkJobsTable.lockedBy,
+                    MutantScenarioChunkJobsTable.lockedAt,
+                    MutantScenarioChunkJobsTable.errorText)
+                .where {
+                  (MutantScenarioChunkJobsTable.run eq runId) and
+                      (status eq JobStatus.RUNNING) and
+                      (MutantScenarioChunkJobsTable.lockedAt less claimedBefore)
+                }
+                .forUpdate(
+                    ForUpdateOption.PostgreSQL.ForUpdate(
+                        ForUpdateOption.PostgreSQL.MODE.SKIP_LOCKED, MutantScenarioChunkJobsTable))
+                .toList()
+
+        var failed = 0
+        stale.forEach { row ->
+          val attempt = row[attempts]
+          val requeue = attempt < maxAttempts
+          if (!requeue) failed++
+          val error =
+              "Worker ${row[MutantScenarioChunkJobsTable.lockedBy]} claimed the job at " +
+                  "${row[MutantScenarioChunkJobsTable.lockedAt]} and never finished it."
+          MutantScenarioChunkJobsTable.update({
+            MutantScenarioChunkJobsTable.id eq row[MutantScenarioChunkJobsTable.id]
+          }) {
+            it[status] = if (requeue) JobStatus.PENDING else JobStatus.FAILED
+            it[errorText] =
+                appendAttemptError(row[MutantScenarioChunkJobsTable.errorText], attempt, error)
+            it[lockedBy] = null
+            it[lockedAt] = null
+            if (!requeue) it[finishedAt] = Instant.now()
+          }
+        }
+        (stale.size - failed) to failed
+      }
+
+  /** Appends [error] (capped), headed by its [attempt], to [previousErrorText]. */
+  private fun appendAttemptError(previousErrorText: String?, attempt: Int, error: String) =
+      buildString {
+        if (previousErrorText != null) {
+          append(previousErrorText)
+          append("\n\n")
+        }
+        append("--- Attempt $attempt ---\n")
+        append(error.take(MAX_ERROR_TEXT_CHARS))
+      }
 }

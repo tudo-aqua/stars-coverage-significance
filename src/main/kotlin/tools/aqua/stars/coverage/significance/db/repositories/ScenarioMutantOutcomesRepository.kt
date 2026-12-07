@@ -17,7 +17,7 @@
 
 package tools.aqua.stars.coverage.significance.db.repositories
 
-import org.jetbrains.exposed.sql.upsert
+import org.jetbrains.exposed.sql.batchUpsert
 import tools.aqua.stars.coverage.significance.db.dataclasses.ScenarioMutantOutcomeEntry
 import tools.aqua.stars.coverage.significance.db.db
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
@@ -26,42 +26,47 @@ import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTa
 object ScenarioMutantOutcomesRepository {
 
   /**
-   * Writes [entry], replacing any existing row for the same `(scenarioConfigId, mutantId)`.
+   * Writes [entries] in one transaction, replacing any existing row for the same
+   * `(scenarioConfigId, mutantId)`.
    *
    * A plain overwrite, not an additive merge: a chunk-job retry re-runs its whole scenario range
    * from scratch, so the retry's row must replace a stale/partial earlier attempt rather than being
-   * combined with it.
+   * combined with it. One transaction per call (a whole chunk) instead of one per row keeps the
+   * commit count, and with it the WAL flushes, at one per chunk.
    *
-   * @param entry The outcome to write.
+   * @param entries The outcomes to write.
    */
-  fun upsert(entry: ScenarioMutantOutcomeEntry): Unit = db {
-    ScenarioMutantOutcomesTable.upsert(
-        keys =
-            arrayOf(
-                ScenarioMutantOutcomesTable.scenarioConfigId,
-                ScenarioMutantOutcomesTable.mutantId)) { st ->
-          st[scenarioConfigId] = entry.scenarioConfigId
-          st[mutantId] = entry.mutantId
-          st[accidentAny] = entry.accidentAny
-          st[firstAccidentTick] = entry.firstAccidentTick
-          st[minFrontTtc] = entry.minFrontTtc
-          st[minFrontTg] = entry.minFrontTg
-          st[minRearTtc] = entry.minRearTtc
-          st[minRearTg] = entry.minRearTg
-          st[minRearTtcAfterLc] = entry.minRearTtcAfterLc
-          st[minRearTgAfterLc] = entry.minRearTgAfterLc
-          st[minFrontLeftTtc] = entry.minFrontLeftTtc
-          st[minFrontLeftTg] = entry.minFrontLeftTg
-          st[minFrontRightTtc] = entry.minFrontRightTtc
-          st[minFrontRightTg] = entry.minFrontRightTg
-          st[minRearLeftTtc] = entry.minRearLeftTtc
-          st[minRearLeftTg] = entry.minRearLeftTg
-          st[minRearRightTtc] = entry.minRearRightTtc
-          st[minRearRightTg] = entry.minRearRightTg
-          st[nLaneChanges] = entry.nLaneChanges
-          st[nTicks] = entry.nTicks
-          st[nRuns] = entry.nRuns
-          st[lcWindowTicks] = entry.lcWindowTicks
-        }
+  fun upsertAll(entries: Collection<ScenarioMutantOutcomeEntry>) {
+    if (entries.isEmpty()) return
+    db {
+      ScenarioMutantOutcomesTable.batchUpsert(
+          entries,
+          ScenarioMutantOutcomesTable.scenarioConfigId,
+          ScenarioMutantOutcomesTable.mutantId,
+          shouldReturnGeneratedValues = false) { entry ->
+            this[ScenarioMutantOutcomesTable.scenarioConfigId] = entry.scenarioConfigId
+            this[ScenarioMutantOutcomesTable.mutantId] = entry.mutantId
+            this[ScenarioMutantOutcomesTable.accidentAny] = entry.accidentAny
+            this[ScenarioMutantOutcomesTable.firstAccidentTick] = entry.firstAccidentTick
+            this[ScenarioMutantOutcomesTable.minFrontTtc] = entry.minFrontTtc
+            this[ScenarioMutantOutcomesTable.minFrontTg] = entry.minFrontTg
+            this[ScenarioMutantOutcomesTable.minRearTtc] = entry.minRearTtc
+            this[ScenarioMutantOutcomesTable.minRearTg] = entry.minRearTg
+            this[ScenarioMutantOutcomesTable.minRearTtcAfterLc] = entry.minRearTtcAfterLc
+            this[ScenarioMutantOutcomesTable.minRearTgAfterLc] = entry.minRearTgAfterLc
+            this[ScenarioMutantOutcomesTable.minFrontLeftTtc] = entry.minFrontLeftTtc
+            this[ScenarioMutantOutcomesTable.minFrontLeftTg] = entry.minFrontLeftTg
+            this[ScenarioMutantOutcomesTable.minFrontRightTtc] = entry.minFrontRightTtc
+            this[ScenarioMutantOutcomesTable.minFrontRightTg] = entry.minFrontRightTg
+            this[ScenarioMutantOutcomesTable.minRearLeftTtc] = entry.minRearLeftTtc
+            this[ScenarioMutantOutcomesTable.minRearLeftTg] = entry.minRearLeftTg
+            this[ScenarioMutantOutcomesTable.minRearRightTtc] = entry.minRearRightTtc
+            this[ScenarioMutantOutcomesTable.minRearRightTg] = entry.minRearRightTg
+            this[ScenarioMutantOutcomesTable.nLaneChanges] = entry.nLaneChanges
+            this[ScenarioMutantOutcomesTable.nTicks] = entry.nTicks
+            this[ScenarioMutantOutcomesTable.nRuns] = entry.nRuns
+            this[ScenarioMutantOutcomesTable.lcWindowTicks] = entry.lcWindowTicks
+          }
+    }
   }
 }
