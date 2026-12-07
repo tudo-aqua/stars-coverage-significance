@@ -55,14 +55,15 @@ object MutantScenarioChunkJobsRepository {
   }
 
   /**
-   * Returns the sequence ranges of all [JobStatus.DONE] jobs, of every run, by mutant ID.
+   * Returns the sequence ranges of the [JobStatus.DONE] jobs of [runId], by mutant ID.
    *
+   * @param runId The run whose done jobs to return.
    * @return The inclusive ranges `seqFrom..seqTo` by mutant ID, unsorted.
    */
-  fun getDoneRangesByMutant(): Map<Int, List<LongRange>> = transaction {
+  fun getDoneRangesByMutant(runId: Int): Map<Int, List<LongRange>> = transaction {
     val rangesByMutant = mutableMapOf<Int, MutableList<LongRange>>()
     MutantScenarioChunkJobsTable.select(mutant, seqFrom, seqTo)
-        .where { status eq JobStatus.DONE }
+        .where { (MutantScenarioChunkJobsTable.run eq runId) and (status eq JobStatus.DONE) }
         .fetchSize(DONE_RANGES_FETCH_SIZE)
         .forEach { row ->
           rangesByMutant.getOrPut(row[mutant].value) { mutableListOf() } += row[seqFrom]..row[seqTo]
@@ -89,10 +90,16 @@ object MutantScenarioChunkJobsRepository {
   /**
    * Retrieves the progress of chunk jobs for a given run ID.
    *
+   * The counts cover all jobs of the run. If [since] is given, the throughput fields
+   * ([ChunkJobsProgress.firstStartedAt] and [ChunkJobsProgress.completedSinceFirstStartedAt]) only
+   * cover the jobs started and finished since then, so jobs kept from an earlier `createChunkJobs`
+   * and the pause before it do not distort the estimate.
+   *
    * @param runId The id of the run to get progress for.
+   * @param since Start of the throughput measurement, or `null` for all jobs of the run.
    * @return A [ChunkJobsProgress] object containing the progress details.
    */
-  fun getProgress(runId: Int): ChunkJobsProgress = transaction {
+  fun getProgress(runId: Int, since: Instant? = null): ChunkJobsProgress = transaction {
     val cnt = MutantScenarioChunkJobsTable.id.count()
 
     // Returns rows: (status, count)
@@ -111,9 +118,25 @@ object MutantScenarioChunkJobsRepository {
     val minStartedAt = MutantScenarioChunkJobsTable.startedAt.min()
     val firstStartedAt =
         MutantScenarioChunkJobsTable.select(minStartedAt)
-            .where { MutantScenarioChunkJobsTable.run eq runId }
+            .where {
+              (MutantScenarioChunkJobsTable.run eq runId) and
+                  (since?.let { MutantScenarioChunkJobsTable.startedAt greaterEq it } ?: Op.TRUE)
+            }
             .firstOrNull()
             ?.get(minStartedAt)
+
+    val completedSinceFirstStartedAt =
+        if (since == null) {
+          done + failed
+        } else {
+          MutantScenarioChunkJobsTable.select(cnt)
+              .where {
+                (MutantScenarioChunkJobsTable.run eq runId) and
+                    (status inList listOf(JobStatus.DONE, JobStatus.FAILED)) and
+                    (MutantScenarioChunkJobsTable.finishedAt greaterEq since)
+              }
+              .single()[cnt]
+        }
 
     ChunkJobsProgress(
         total = total,
@@ -122,6 +145,7 @@ object MutantScenarioChunkJobsRepository {
         done = done,
         failed = failed,
         firstStartedAt = firstStartedAt,
+        completedSinceFirstStartedAt = completedSinceFirstStartedAt,
     )
   }
 

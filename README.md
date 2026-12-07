@@ -56,17 +56,17 @@ and refuses another order.
 ./gradlew --no-daemon prepareDatabaseAndSeedWithScenariosAndMutants --args="--egoSpeeds=100,80,120"
 ```
 
-Create the chunk jobs (stop the evaluation first). This starts a new evaluation run. The `DONE` jobs of earlier
-runs are kept and every other job is removed; the new run only gets jobs for the scenarios that no `DONE` job
-covers for that mutant. So after adding scenarios only the new ones, and the jobs an earlier run did not finish,
-are evaluated:
+Create the chunk jobs (stop the evaluation first). The jobs are added to the latest evaluation run, which is only
+created if none exists. Its `DONE` jobs are kept and every other job is removed; the run then gets jobs for the
+scenarios that no `DONE` job covers for that mutant. So after adding scenarios only the new ones, and the jobs
+that did not finish, are evaluated, in the same run:
 
 ```bash
 ./gradlew --no-daemon createChunkJobs
 ```
 
-To clear the chunk job table and evaluate everything again, for example after changing the Autopilot or the
-mutants:
+To clear the chunk job table and evaluate everything again in a new run, for example after changing the
+Autopilot or the mutants:
 
 ```bash
 ./gradlew --no-daemon createChunkJobs --args="--skipEvaluated=false"

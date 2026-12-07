@@ -30,37 +30,39 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
 private const val CHUNK_SIZE = 200L
 
 /**
- * Creates a new evaluation run with chunk jobs for all mutants and scenarios.
+ * Creates the chunk jobs for all mutants and scenarios.
  *
- * By default, the [tools.aqua.stars.coverage.significance.db.dataclasses.JobStatus.DONE] jobs of
- * earlier runs stay in the table and every other job is removed. The new run only gets jobs for the
- * sequence numbers that no done job of the same mutant covers, so scenarios seeded later, and jobs
- * an earlier run did not finish, are evaluated without repeating finished work.
+ * By default, the jobs are added to the latest evaluation run, which is created only if none
+ * exists. Its [tools.aqua.stars.coverage.significance.db.dataclasses.JobStatus.DONE] jobs stay in
+ * the table and every other job is removed. The run then gets jobs for the sequence numbers that no
+ * done job of the same mutant covers, so scenarios seeded later, and jobs that did not finish, are
+ * evaluated in the same run without repeating finished work.
  *
  * Stop the evaluation before running this: the jobs of running workers are removed as well.
  *
- * @param args `--skipEvaluated=false` clears the whole chunk job table first, so every scenario is
- *   evaluated again (default `true`).
+ * @param args `--skipEvaluated=false` clears the whole chunk job table and creates a new evaluation
+ *   run, so every scenario is evaluated again (default `true`).
  */
 fun main(args: Array<String>) {
   val skipEvaluated = CliArgs.optionalBoolean(args, "skipEvaluated", default = true)
   DbBootstrap.connectAndCreateSchema()
 
-  val doneRanges =
-      if (skipEvaluated) {
-        println(
-            "Removed ${MutantScenarioChunkJobsRepository.deleteUnfinished()} unfinished job(s).")
-        MutantScenarioChunkJobsRepository.getDoneRangesByMutant().also {
-          println("Kept ${it.values.sumOf { ranges -> ranges.size }} done job(s).")
-        }
-      } else {
-        MutantScenarioChunkJobsRepository.clearTable()
-        println("Cleared the chunk job table.")
-        emptyMap()
-      }
-
-  val evaluationRunId = EvaluationRunsRepository.insertAndGetId(EvaluationRunEntry())
-  println("Created evaluation run: $evaluationRunId")
+  val latestRunId = EvaluationRunsRepository.getLatest()?.id
+  val evaluationRunId: Int
+  val doneRanges: Map<Int, List<LongRange>>
+  if (skipEvaluated && latestRunId != null) {
+    evaluationRunId = latestRunId
+    println("Continuing evaluation run: $evaluationRunId")
+    println("Removed ${MutantScenarioChunkJobsRepository.deleteUnfinished()} unfinished job(s).")
+    doneRanges = MutantScenarioChunkJobsRepository.getDoneRangesByMutant(evaluationRunId)
+    println("Kept ${doneRanges.values.sumOf { it.size }} done job(s).")
+  } else {
+    MutantScenarioChunkJobsRepository.clearTable()
+    println("Cleared the chunk job table.")
+    evaluationRunId = EvaluationRunsRepository.insertAndGetId(EvaluationRunEntry())
+    println("Created evaluation run: $evaluationRunId")
+    doneRanges = emptyMap()
+  }
 
   val mutantIds = MutantsRepository.getAllIds()
 
@@ -71,4 +73,6 @@ fun main(args: Array<String>) {
       chunkSize = CHUNK_SIZE,
       scenarioCount = ScenarioStartingConfigurationRepository.getMaxSequenceNumber(),
       doneRanges = doneRanges)
+  // The progress monitor measures the throughput from here on.
+  EvaluationRunsRepository.markChunkJobsCreated(evaluationRunId)
 }

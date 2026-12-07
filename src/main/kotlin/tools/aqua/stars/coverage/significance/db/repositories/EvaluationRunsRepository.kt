@@ -17,11 +17,13 @@
 
 package tools.aqua.stars.coverage.significance.db.repositories
 
+import java.time.Instant
 import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.insertAndGetId
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
 import tools.aqua.stars.coverage.significance.db.dataclasses.EvaluationRunEntry
 import tools.aqua.stars.coverage.significance.db.tables.EvaluationRunsTable
 
@@ -71,6 +73,16 @@ object EvaluationRunsRepository {
   }
 
   /**
+   * Records that chunk jobs were created for a run.
+   *
+   * @param runId Id of the run.
+   * @param at When the chunk jobs were created.
+   */
+  fun markChunkJobsCreated(runId: Int, at: Instant = Instant.now()) = transaction {
+    EvaluationRunsTable.update({ EvaluationRunsTable.id eq runId }) { it[chunkJobsCreatedAt] = at }
+  }
+
+  /**
    * Retrieves an [EvaluationRunEntry] by its id.
    *
    * @param id Id of the entry to retrieve.
@@ -102,5 +114,6 @@ object EvaluationRunsRepository {
       EvaluationRunEntry(
           id = this[EvaluationRunsTable.id].value,
           createdAt = this[EvaluationRunsTable.createdAt],
+          chunkJobsCreatedAt = this[EvaluationRunsTable.chunkJobsCreatedAt],
       )
 }

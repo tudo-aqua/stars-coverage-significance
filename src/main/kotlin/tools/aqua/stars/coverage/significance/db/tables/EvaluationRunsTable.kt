@@ -24,9 +24,11 @@ import org.jetbrains.exposed.sql.javatime.timestamp
  * Table for storing evaluation runs.
  *
  * @property createdAt Timestamp of the evaluation run.
+ * @property chunkJobsCreatedAt When chunk jobs were last created for the run, or `null` if never.
  */
 object EvaluationRunsTable : IntIdTable("evaluation_runs") {
   val createdAt = timestamp("created_at")
+  val chunkJobsCreatedAt = timestamp("chunk_jobs_created_at").nullable()
 
   init {
     index(false, createdAt)

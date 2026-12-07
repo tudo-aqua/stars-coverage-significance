@@ -25,8 +25,10 @@ import tools.aqua.stars.coverage.significance.db.tables.EvaluationRunsTable
  *
  * @property id Unique identifier of the evaluation run.
  * @property createdAt Timestamp of when the evaluation run was created.
+ * @property chunkJobsCreatedAt When chunk jobs were last created for the run, or `null` if never.
  */
 data class EvaluationRunEntry(
     val id: Int? = null,
     val createdAt: Instant = Instant.now(),
+    val chunkJobsCreatedAt: Instant? = null,
 )

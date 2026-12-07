@@ -27,8 +27,10 @@ import java.time.Instant
  * @property running Number of running chunk jobs.
  * @property done Number of completed chunk jobs.
  * @property failed Number of failed chunk jobs.
- * @property firstStartedAt Earliest start timestamp of any chunk job of the run, or null if no job
- *   has been started yet.
+ * @property firstStartedAt Earliest start timestamp of the chunk jobs the throughput is measured
+ *   over, or null if none of them has been started yet.
+ * @property completedSinceFirstStartedAt Number of completed chunk jobs (done + failed) the
+ *   throughput is measured over; all completed jobs unless only a part of the run's jobs counts.
  */
 data class ChunkJobsProgress(
     val total: Long,
@@ -37,6 +39,7 @@ data class ChunkJobsProgress(
     val done: Long,
     val failed: Long,
     val firstStartedAt: Instant?,
+    val completedSinceFirstStartedAt: Long = done + failed,
 ) {
   /** Total number of completed chunk jobs (done + failed). */
   val completed: Long

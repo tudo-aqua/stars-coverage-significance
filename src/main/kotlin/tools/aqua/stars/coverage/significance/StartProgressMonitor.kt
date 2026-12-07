@@ -49,9 +49,12 @@ fun main() {
       "StartProgressMonitor starting (pid=$pid, thread=${mainThread.name}#${mainThread.threadId()}).")
 
   DbBootstrap.connect()
-  val latestRunId =
-      EvaluationRunsRepository.getLatest()?.id
+  val latestRun =
+      EvaluationRunsRepository.getLatest()
           ?: error("No evaluation runs found in EvaluationRunsRepository.")
+  val latestRunId = checkNotNull(latestRun.id)
+  // Jobs kept from an earlier createChunkJobs, and the pause since, would distort the throughput.
+  val throughputSince = latestRun.chunkJobsCreatedAt
   val t = Thread {
     val pidT = pid
     val tcur = Thread.currentThread()
@@ -72,7 +75,9 @@ fun main() {
     }
 
     while (!Thread.currentThread().isInterrupted) {
-      val p = transaction { MutantScenarioChunkJobsRepository.getProgress(latestRunId) }
+      val p = transaction {
+        MutantScenarioChunkJobsRepository.getProgress(latestRunId, throughputSince)
+      }
 
       val completed = p.done + p.failed
       val total = p.total
@@ -95,17 +100,18 @@ fun main() {
           // No estimates until at least one job has been started.
           base
         } else {
-          // Elapsed time is measured from the first job start stored in the database, so it does
-          // not reset when the monitor is restarted.
+          // Elapsed time is measured from the first job start stored in the database since the
+          // last createChunkJobs, so it does not reset when the monitor is restarted.
           val elapsedMs = (nowMs - firstStartedAt.toEpochMilli()).coerceAtLeast(0L)
           val elapsedSec = (elapsedMs / 1000.0).roundToInt().toLong()
 
           // Keep waiting until the first job has completed rather than printing unstable ETAs.
-          if (completed == 0L) {
+          val measured = p.completedSinceFirstStartedAt
+          if (measured == 0L) {
             base + "  elapsed=${formatDuration(elapsedSec)}  eta=estimating..."
           } else {
             // Average throughput since the first job was started.
-            val rate = completed.toDouble() / (elapsedMs / 1000.0).coerceAtLeast(1.0)
+            val rate = measured.toDouble() / (elapsedMs / 1000.0).coerceAtLeast(1.0)
             val remaining = (total - completed).coerceAtLeast(0L)
             val remainingSec = (remaining / rate).roundToInt().toLong()
             val totalSec = elapsedSec + remainingSec
