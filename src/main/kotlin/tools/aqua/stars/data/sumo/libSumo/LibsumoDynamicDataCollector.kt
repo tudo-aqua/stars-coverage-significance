@@ -155,6 +155,9 @@ class LibsumoDynamicDataCollector(
    * @param writeFCDReplayFile Whether to additionally write an FCD (floating car data) trace of
    *   this run to `$FCD_DIR/$FCD_REPLAY_FILE_NAME`, for visual playback in `sumo-gui` via
    *   `sumoData/fcdReplay/fcdReplay.py` — see `manualTesting/Main.kt`.
+   * @param mutantNumber The mutant number of [mutantId] (`mutants.mutant_number`), if the caller
+   *   already knows it, for example the evaluation worker, which runs one mutant per chunk; `null`
+   *   looks it up in the database.
    * @return Collected dynamic data as list of [TimeStep]s.
    */
   fun runGeneratedScenario(
@@ -165,6 +168,7 @@ class LibsumoDynamicDataCollector(
       takeOnlyTicksAtXMillis: Long? = TAKE_ONLY_TICKS_AT_X_MILLIS.toLong(),
       maxLengthOfScenarioInSeconds: Double? = null,
       writeFCDReplayFile: Boolean = false,
+      mutantNumber: Int? = null,
   ): List<TimeStep> {
     lastControllerError = null
 
@@ -209,9 +213,11 @@ class LibsumoDynamicDataCollector(
     SumoVehicle.setSpeedMode(egoId, 0)
     SumoVehicle.setLaneChangeMode(egoId, 0)
 
-    val mutantEntry = MutantsRepository.getById(mutantId)
-    checkNotNull(mutantEntry)
-    val autopilot = AutopilotMutants.create(mutantEntry.mutantNumber)
+    val autopilot =
+        AutopilotMutants.create(
+            mutantNumber
+                ?: checkNotNull(MutantsRepository.getById(mutantId)) { "Unknown mutant $mutantId" }
+                    .mutantNumber)
 
     // Stepping stops at the same horizon the returned tick list is cut to (below), instead of
     // simulating until every vehicle has left the road (~68s on the 2,000m road) and then throwing

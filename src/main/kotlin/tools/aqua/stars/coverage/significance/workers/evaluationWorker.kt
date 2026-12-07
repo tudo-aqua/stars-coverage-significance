@@ -30,6 +30,7 @@ import tools.aqua.stars.coverage.significance.MAX_LENGTH_OF_SCENARIO_IN_SECONDS
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
 import tools.aqua.stars.coverage.significance.db.repositories.EvaluationRunsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.MutantScenarioChunkJobsRepository
+import tools.aqua.stars.coverage.significance.db.repositories.MutantsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.hooks.MaxSecondsEvaluationHook
 import tools.aqua.stars.coverage.significance.metrics.ScenarioMutantOutcomeMetric
@@ -127,13 +128,18 @@ fun main(args: Array<String>) {
             "[$workerId] job ${job.jobId}: ${missing.size} of $expectedCount scenarios missing " +
                 "(seq ${missing.joinToString()})")
       }
+      // One lookup per chunk: every run of the chunk simulates the same mutant.
+      val mutantNumber =
+          checkNotNull(MutantsRepository.getById(job.mutantId)) { "Unknown mutant ${job.mutantId}" }
+              .mutantNumber
       scenarios.forEach { scenario ->
         val runResult =
             libsumoDynamicDataCollector.runGeneratedScenario(
                 runId = runId,
                 scenario,
                 job.mutantId,
-                maxLengthOfScenarioInSeconds = MAX_LENGTH_OF_SCENARIO_IN_SECONDS)
+                maxLengthOfScenarioInSeconds = MAX_LENGTH_OF_SCENARIO_IN_SECONDS,
+                mutantNumber = mutantNumber)
         libsumoDynamicDataCollector.lastControllerError?.let {
           controllerErrors += "scenario=${scenario.id} mutant=${job.mutantId}: $it"
         }
