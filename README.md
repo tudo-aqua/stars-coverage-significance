@@ -27,6 +27,11 @@ From the directory that contains the `Dockerfile`, build an image:
 docker build --no-cache -t stars-evaluation:latest .
 ```
 
+The image builds SUMO from its release source (`SUMO_VERSION` in the `Dockerfile`), which takes several minutes.
+That version must match the `libsumo` dependency in `build.gradle.kts`: Java does not check the version of the
+native library it loads, so `RunEvaluation` and every evaluation worker compare both at start-up and stop on a
+mismatch. To change the SUMO version, change both, and the source checksum `SUMO_SHA256` in the `Dockerfile`.
+
 ---
 
 ## Entering the container interactively

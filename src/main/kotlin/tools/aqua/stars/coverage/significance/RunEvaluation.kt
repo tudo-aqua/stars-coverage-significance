@@ -29,6 +29,7 @@ import tools.aqua.stars.coverage.significance.workers.DEFAULT_MAX_CHUNKS_PER_WOR
 import tools.aqua.stars.coverage.significance.workers.DEFAULT_MAX_WORKER_RSS_MIB
 import tools.aqua.stars.coverage.significance.workers.MAX_CHUNK_ATTEMPTS
 import tools.aqua.stars.coverage.significance.workers.startEvaluationWorkerProcess
+import tools.aqua.stars.data.sumo.libSumo.LibsumoVersion
 
 /** Default memory (MiB) kept free of evaluation workers for the OS, PostgreSQL and the launcher. */
 private const val DEFAULT_RESERVED_MEMORY_MIB = 32_768
@@ -80,6 +81,9 @@ fun main(args: Array<String>) {
           " from ${totalMemoryMib ?: "unknown"} MiB total and $reservedMemoryMib MiB reserved), " +
           "workerHeapMib=$workerHeapMib, maxWorkerRssMib=$maxWorkerRssMib, " +
           "maxChunksPerWorker=$maxChunksPerWorker, staleJobMinutes=$staleJobMinutes.")
+
+  // Fails before any worker starts if the native SUMO library and the Java bindings differ.
+  println("SUMO ${LibsumoVersion.requireMatching()} (native library and Java bindings match).")
 
   DbBootstrap.connect()
   val evaluationRunId =

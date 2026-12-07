@@ -42,6 +42,7 @@ import tools.aqua.stars.coverage.significance.tsc.trivialTsc
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TimeStep
 import tools.aqua.stars.data.sumo.libSumo.LibsumoDynamicDataCollector
+import tools.aqua.stars.data.sumo.libSumo.LibsumoVersion
 
 /** Attempts of a chunk job before it is marked `FAILED`. */
 const val MAX_CHUNK_ATTEMPTS = 3
@@ -74,6 +75,7 @@ const val DEFAULT_MAX_WORKER_RSS_MIB = 10_240L
  */
 fun main(args: Array<String>) {
   installParentDeathWatcher(args)
+  LibsumoVersion.requireMatching()
   DbBootstrap.connect()
 
   val finalArgs =

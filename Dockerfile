@@ -15,11 +15,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV JAVA_HOME=/usr/lib/jvm/temurin-21-jdk-amd64
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
-RUN add-apt-repository ppa:sumo/stable
-RUN apt-get update -y
-RUN apt-get install -y sumo sumo-tools sumo-doc
+# SUMO is built from the release source instead of installed from ppa:sumo/stable: the PPA only
+# keeps its latest release, while the native library must match the libsumo Java bindings
+# pinned in build.gradle.kts (the evaluation checks this at start-up). Change both together.
+# Only libsumo, its Java bindings and the command-line tools are built: no GUI, netedit, FMI,
+# Python/C# bindings or Parquet output.
+ARG SUMO_VERSION=1.25.0
+ARG SUMO_SHA256=db9dbc5249905bbbff6b6afc2a405f644dd218265c4381d13f3afcadf4e4c943
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cmake g++ make swig libxerces-c-dev python3-dev \
+    && curl -fsSL "https://sumo.dlr.de/releases/${SUMO_VERSION}/sumo-src-${SUMO_VERSION}.tar.gz" \
+      -o /tmp/sumo-src.tar.gz \
+    && echo "${SUMO_SHA256}  /tmp/sumo-src.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/sumo-src.tar.gz -C /opt \
+    && mv "/opt/sumo-${SUMO_VERSION}" /opt/sumo \
+    && cmake -S /opt/sumo -B /tmp/sumo-build -DCMAKE_BUILD_TYPE=Release \
+      -DCHECK_OPTIONAL_LIBS=OFF -DNETEDIT=OFF -DFMI=OFF -DENABLE_PYTHON_BINDINGS=OFF \
+      -DENABLE_CS_BINDINGS=OFF -DPARQUET=OFF -DTCMALLOC=OFF \
+    && cmake --build /tmp/sumo-build --parallel "$(nproc)" \
+    && test -f /opt/sumo/bin/liblibsumojni.so \
+    && rm -rf /tmp/sumo-build /tmp/sumo-src.tar.gz /var/lib/apt/lists/*
 
-RUN ln -s /usr/lib/x86_64-linux-gnu/liblibsumojni.so /usr/lib/liblibsumojni.so
+ENV SUMO_HOME=/opt/sumo
+ENV PATH="${SUMO_HOME}/bin:${PATH}"
+
+RUN ln -s /opt/sumo/bin/liblibsumojni.so /usr/lib/liblibsumojni.so
 
 RUN pip3 install --break-system-packages --ignore-installed --no-cache-dir \
     matplotlib \
