@@ -19,6 +19,7 @@ package tools.aqua.stars.coverage.significance.db.repositories
 
 import java.time.Instant
 import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.vendors.ForUpdateOption
@@ -38,8 +39,36 @@ object MutantScenarioChunkJobsRepository {
   /** Characters of a job's `errorText` kept; the same cap [markFailedOrRequeue] applies. */
   private const val MAX_ERROR_TEXT_CHARS = 10_000
 
+  /** Rows fetched per round trip by [getDoneRangesByMutant], so the result is streamed. */
+  private const val DONE_RANGES_FETCH_SIZE = 100_000
+
   /** Removes all entries from the database. */
   fun clearTable() = transaction { MutantScenarioChunkJobsTable.deleteAll() }
+
+  /**
+   * Removes every job that is not [JobStatus.DONE], of every run.
+   *
+   * @return The number of removed jobs.
+   */
+  fun deleteUnfinished(): Int = transaction {
+    MutantScenarioChunkJobsTable.deleteWhere { status neq JobStatus.DONE }
+  }
+
+  /**
+   * Returns the sequence ranges of all [JobStatus.DONE] jobs, of every run, by mutant ID.
+   *
+   * @return The inclusive ranges `seqFrom..seqTo` by mutant ID, unsorted.
+   */
+  fun getDoneRangesByMutant(): Map<Int, List<LongRange>> = transaction {
+    val rangesByMutant = mutableMapOf<Int, MutableList<LongRange>>()
+    MutantScenarioChunkJobsTable.select(mutant, seqFrom, seqTo)
+        .where { status eq JobStatus.DONE }
+        .fetchSize(DONE_RANGES_FETCH_SIZE)
+        .forEach { row ->
+          rangesByMutant.getOrPut(row[mutant].value) { mutableListOf() } += row[seqFrom]..row[seqTo]
+        }
+    rangesByMutant
+  }
 
   /**
    * Inserts a list of chunk jobs into the database.

@@ -27,53 +27,80 @@ import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigur
 object ChunkJobSeeder {
 
   /**
-   * Creates PENDING jobs for every mutant across the full scenario range.
+   * Creates PENDING jobs for every mutant across the full scenario range, except for the sequence
+   * numbers that [doneRanges] already cover for that mutant.
    *
    * @param runId Evaluation run ID (single global run).
    * @param mutantIds Mutant IDs to evaluate.
    * @param chunkSize Number of scenarios per chunk (e.g., 500, 1000, 2000).
    * @param scenarioCount Total number of scenarios available.
+   * @param doneRanges Sequence ranges of finished jobs, by mutant ID.
    */
-  fun seedChunks(runId: Int, mutantIds: List<Int>, chunkSize: Long, scenarioCount: Long) =
-      transaction {
-        require(chunkSize > 0) { "chunkSize must be > 0" }
-        require(mutantIds.isNotEmpty()) { "mutantIds must not be empty" }
+  fun seedChunks(
+      runId: Int,
+      mutantIds: List<Int>,
+      chunkSize: Long,
+      scenarioCount: Long,
+      doneRanges: Map<Int, List<LongRange>> = emptyMap(),
+  ) = transaction {
+    require(chunkSize > 0) { "chunkSize must be > 0" }
+    require(mutantIds.isNotEmpty()) { "mutantIds must not be empty" }
 
-        // Find max sequence number
-        var maxSeq =
-            ScenarioStartingConfigurationTable.select(
-                    ScenarioStartingConfigurationTable.sequenceNumber.max())
-                .firstOrNull()
-                ?.get(ScenarioStartingConfigurationTable.sequenceNumber.max()) ?: 0L
+    // Find max sequence number
+    var maxSeq =
+        ScenarioStartingConfigurationTable.select(
+                ScenarioStartingConfigurationTable.sequenceNumber.max())
+            .firstOrNull()
+            ?.get(ScenarioStartingConfigurationTable.sequenceNumber.max()) ?: 0L
 
-        if (maxSeq <= 0L) {
-          // Nothing to seed (no scenarios in DB)
-          return@transaction
-        }
+    if (maxSeq <= 0L) {
+      // Nothing to seed (no scenarios in DB)
+      return@transaction
+    }
 
-        maxSeq = minOf(maxSeq, scenarioCount)
+    maxSeq = minOf(maxSeq, scenarioCount)
 
-        val ranges = buildList {
-          var from = 1L
-          while (from <= maxSeq) {
-            val to = minOf(from + chunkSize - 1, maxSeq)
-            add(from to to)
-            from = to + 1
+    val mutantScenarioChunkJobs =
+        mutantIds.flatMap { mutantId ->
+          openChunks(maxSeq, chunkSize, doneRanges[mutantId].orEmpty()).map { (from, to) ->
+            MutantScenarioChunkJob(runId = runId, mutantId = mutantId, seqFrom = from, seqTo = to)
           }
         }
 
-        val mutantScenarioChunkJobs = mutableListOf<MutantScenarioChunkJob>()
+    println("Write ${mutantScenarioChunkJobs.size} chunk jobs to DB.")
+    MutantScenarioChunkJobsRepository.batchInsert(mutantScenarioChunkJobs)
+    println("Finished writing chunk jobs to DB.")
+  }
 
-        mutantIds.forEach { mutantId ->
-          ranges.forEach { (from, to) ->
-            mutantScenarioChunkJobs.add(
-                MutantScenarioChunkJob(
-                    runId = runId, mutantId = mutantId, seqFrom = from, seqTo = to))
-          }
-        }
-
-        println("Write ${mutantScenarioChunkJobs.size} chunk jobs to DB.")
-        MutantScenarioChunkJobsRepository.batchInsert(mutantScenarioChunkJobs)
-        println("Finished writing chunk jobs to DB.")
+  /**
+   * Splits the sequence numbers `1..maxSequenceNumber` that no range of [doneRanges] covers into
+   * chunks of at most [chunkSize] consecutive sequence numbers. A chunk never spans a done range.
+   *
+   * @param maxSequenceNumber Largest sequence number to cover.
+   * @param chunkSize Maximum number of sequence numbers per chunk.
+   * @param doneRanges Inclusive ranges that are already done, in any order, possibly overlapping.
+   * @return The inclusive chunks `seqFrom to seqTo`, in ascending order.
+   */
+  fun openChunks(
+      maxSequenceNumber: Long,
+      chunkSize: Long,
+      doneRanges: List<LongRange>,
+  ): List<Pair<Long, Long>> = buildList {
+    require(chunkSize > 0) { "chunkSize must be > 0" }
+    var next = 1L
+    fun addChunksUpTo(last: Long) {
+      while (next <= last) {
+        val to = minOf(next + chunkSize - 1, last)
+        add(next to to)
+        next = to + 1
       }
+    }
+    doneRanges
+        .sortedBy { it.first }
+        .forEach { done ->
+          addChunksUpTo(minOf(done.first - 1, maxSequenceNumber))
+          next = maxOf(next, done.last + 1)
+        }
+    addChunksUpTo(maxSequenceNumber)
+  }
 }

@@ -24,27 +24,51 @@ import tools.aqua.stars.coverage.significance.db.repositories.MutantScenarioChun
 import tools.aqua.stars.coverage.significance.db.repositories.MutantsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.db.seed.ChunkJobSeeder
+import tools.aqua.stars.coverage.significance.utils.CliArgs
+
+/** Number of scenarios per chunk job. */
+private const val CHUNK_SIZE = 200L
 
 /**
- * This utility creates chunk jobs for all mutants and scenarios and inserts them into the database.
- * It can be run multiple times without creating duplicate jobs, as it first clears the chunk jobs
- * table for convenience.
+ * Creates a new evaluation run with chunk jobs for all mutants and scenarios.
+ *
+ * By default, the [tools.aqua.stars.coverage.significance.db.dataclasses.JobStatus.DONE] jobs of
+ * earlier runs stay in the table and every other job is removed. The new run only gets jobs for the
+ * sequence numbers that no done job of the same mutant covers, so scenarios seeded later, and jobs
+ * an earlier run did not finish, are evaluated without repeating finished work.
+ *
+ * Stop the evaluation before running this: the jobs of running workers are removed as well.
+ *
+ * @param args `--skipEvaluated=false` clears the whole chunk job table first, so every scenario is
+ *   evaluated again (default `true`).
  */
-fun main() {
+fun main(args: Array<String>) {
+  val skipEvaluated = CliArgs.optionalBoolean(args, "skipEvaluated", default = true)
   DbBootstrap.connectAndCreateSchema()
+
+  val doneRanges =
+      if (skipEvaluated) {
+        println(
+            "Removed ${MutantScenarioChunkJobsRepository.deleteUnfinished()} unfinished job(s).")
+        MutantScenarioChunkJobsRepository.getDoneRangesByMutant().also {
+          println("Kept ${it.values.sumOf { ranges -> ranges.size }} done job(s).")
+        }
+      } else {
+        MutantScenarioChunkJobsRepository.clearTable()
+        println("Cleared the chunk job table.")
+        emptyMap()
+      }
+
   val evaluationRunId = EvaluationRunsRepository.insertAndGetId(EvaluationRunEntry())
   println("Created evaluation run: $evaluationRunId")
-
-  // Clear Table for convenience
-  MutantScenarioChunkJobsRepository.clearTable()
 
   val mutantIds = MutantsRepository.getAllIds()
 
   println("Seeding chunk jobs...")
-  val numberOfScenarios = ScenarioStartingConfigurationRepository.getMaxSequenceNumber()
   ChunkJobSeeder.seedChunks(
       runId = evaluationRunId,
       mutantIds = mutantIds,
-      chunkSize = 200L,
-      scenarioCount = numberOfScenarios)
+      chunkSize = CHUNK_SIZE,
+      scenarioCount = ScenarioStartingConfigurationRepository.getMaxSequenceNumber(),
+      doneRanges = doneRanges)
 }
