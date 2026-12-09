@@ -83,10 +83,15 @@ ls14-sting1 (also runs PostgreSQL and PgBouncer, so two processors and 64 GiB st
 ./gradlew --no-daemon runEvaluation --args="--bufferProcessors=2 --reservedMemoryMib=65536"
 ```
 
-ls14-sting2 to ls14-sting4:
+ls14-sting2:
 
 ```bash
 ./gradlew --no-daemon runEvaluation
+```
+
+ls14-sting3-4:
+```bash
+./gradlew --no-daemon runEvaluation --args="--workerHeapMib=3072 --maxWorkerRssMib=4096"
 ```
 
 Options of `runEvaluation`: `--bufferProcessors` (default 0), `--reservedMemoryMib` (default 32768),
