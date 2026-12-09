@@ -34,8 +34,11 @@ import tools.aqua.stars.coverage.significance.db.tables.HighwayTrafficLongTailTa
 import tools.aqua.stars.coverage.significance.db.tables.HighwayTrafficScenariosTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantScenarioChunkJobsTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
+import tools.aqua.stars.coverage.significance.db.tables.ScenarioLeafAssignmentsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
+import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunMutantsTable
+import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunsTable
 import tools.aqua.stars.coverage.significance.db.tables.TSCInstancesTable
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable
 
@@ -194,7 +197,10 @@ object DbBootstrap {
           HighwayTrafficLongTailTable,
           DecisionTreeRunsTable,
           DecisionTreeMutantSplitsTable,
-          ScenarioMutantOutcomesTable)
+          ScenarioMutantOutcomesTable,
+          ScenarioTreeRunsTable,
+          ScenarioLeafAssignmentsTable,
+          ScenarioTreeRunMutantsTable)
     }
   }
 

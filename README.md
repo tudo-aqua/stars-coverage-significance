@@ -134,3 +134,31 @@ how many mutants fail and how often, what each mutant changed (as a diff), how m
 in each failing scenario, which mutants fail together, and the smallest test suite that makes every failing
 mutant fail. A mutant counts as failing in a scenario only where the baseline has no accident in that scenario
 (D9 in `docs/test-bed-plan.md`). Only `index.html` is checked in.
+
+## 7) Decision trees on starting scenarios
+
+The trees learn, from the start configuration, where mutants have accidents (G0; `docs/test-bed-plan.md`,
+steps B and C). They need the files of section 6 (`exportMutantFailures`) and a feature table with one row
+per scenario:
+
+```bash
+./gradlew --no-daemon exportStartScenarioFeatures
+```
+
+It writes `features.csv.gz` and `features.json` to `postEvaluation/start_scenario_trees/data/` (options:
+`--outputDir`, `--ttcNotClosing`, `--vehicleLength`). It also creates the tables `scenario_tree_runs`,
+`scenario_leaf_assignments` and `scenario_tree_run_mutants`.
+
+Then learn one tree per leaf bound (Python 3.8 or later, `pip install -r scripts/start_scenario_trees/requirements.txt`):
+
+```bash
+python scripts/start_scenario_trees/learn_start_scenario_trees.py \
+  --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:6432/stars
+```
+
+The settings are in `scripts/start_scenario_trees/config.full.json`. Override them with `--n-trials`,
+`--leaf-bounds` or `--set key=value` (for example `--set feature_groups.raw-grid=true`).
+`--verify-collapse 2000` first checks that the collapsed rows give the same tree as one row per pair.
+Without `--uri` nothing is written to the database. Each run also writes `tree.txt`, `tree.dot`,
+`leaf_stats.csv`, `mutants.csv`, `model.txt`, `config.json` and `run.log` to
+`postEvaluation/start_scenario_trees/run_<id>/`.

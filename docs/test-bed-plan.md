@@ -154,6 +154,20 @@ class (evaluate `tscWithStaticDistances()` on the tick-0 state).
 Acceptance: 196,608 rows. A re-implementation of the predicates predicts 68 distinct project-TSC
 classes and 160 static-TSC classes at tick 0; check against the data and report any difference.
 
+Status (2026-12-09): no tick-0 rows are stored any more (D17), so the features come from the start
+configuration in `scenario_starting_configurations` instead (`StartScenarioFeatureExport.kt`,
+`./gradlew exportStartScenarioFeatures`, written to `postEvaluation/start_scenario_trees/data/`). One row per
+scenario, in four switchable groups:
+- `ego`: lane, speed, lanes to the left and right.
+- `relative-kinematics`: per ego-relative slot (rear, beside, front × lane offset −2 to +2): present, speed
+  difference, gap.
+- `relative-time-gaps`: TTC and TG for the rear and front slots, with the definitions of
+  `ScenarioMutantOutcomeMetric`. A present vehicle that is not closing in gets the TTC `--ttcNotClosing`
+  (default 1e4 s), so it differs from "no vehicle" (empty).
+- `raw-grid` (O6): the speed of each of the nine absolute cells.
+
+The TSC classes of this step are still open.
+
 ### C. Tree learning (new script, e.g. `scripts/decision_tree_start_scenarios.py`)
 
 Inputs: features (B), one kill matrix (A), a condition spec (JSON: training mutants, which of their
@@ -184,6 +198,20 @@ pairs are visible, scoring mutants, seed, thresholds, leaf bound).
   `scenario_leaf_assignments(run_id, scenario_config_id, leaf_node_id)`, with run metadata in
   `scenario_tree_runs` (condition, oracle, leaf bound, thresholds, seeds, training and scoring mutant
   ids, git commit, timings). Follow the pattern of `decision_tree_runs`.
+
+Status (2026-12-09): implemented for oracle G0 and the condition "full" in
+`scripts/start_scenario_trees/learn_start_scenario_trees.py` (config `config.full.json`). Inputs are the
+feature export of step B and the files of `./gradlew exportMutantFailures`. Results go to
+`scenario_tree_runs`, `scenario_leaf_assignments` and `scenario_tree_run_mutants` (created by
+`exportStartScenarioFeatures`) and to `postEvaluation/start_scenario_trees/run_<id>/`.
+- The minimum leaf size is searched in scenarios (`min_leaf_scenarios`, default 20 to 5,000), and
+  `min_child_samples = 2 × min_leaf_scenarios`, because every scenario has two collapsed rows. The collapse
+  check (`--verify-collapse N`) passes.
+- The CV folds are grouped by kill group (identical kill columns share a fold), so
+  `min(cv_folds, number of kill groups)` folds are used. With fewer than two groups, trials are scored in
+  sample and the run records `cv_mode = in_sample_fallback`.
+- Trials run one after another, on datasets that are binned once per fold. This replaces the
+  concurrent-trial split of the old script.
 
 ### D and E. Draw experiments (lookups only, no simulation)
 

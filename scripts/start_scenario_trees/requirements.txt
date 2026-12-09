@@ -1,0 +1,7 @@
+polars>=1.8
+lightgbm>=4.0
+numpy
+optuna
+tqdm
+psycopg2-binary
+graphviz

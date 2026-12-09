@@ -171,38 +171,21 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
    */
   override fun printPostEvaluationResult() {}
 
-  /** TTC when ego is behind neighbor: `dist / (egoSpeed − neighborSpeed)` when closing. */
-  private fun ttcAhead(dist: Double?, neighborSpeed: Double?, egoSpeed: Float): Float? {
-    dist ?: return null
-    if (dist == 0.0) return 0.0f
-    neighborSpeed ?: return null
-    val closing = egoSpeed - neighborSpeed
-    return if (closing > 0) (dist / closing).toFloat() else null
-  }
+  /** See [SurroundingTimes.ttcAhead]. */
+  private fun ttcAhead(dist: Double?, neighborSpeed: Double?, egoSpeed: Float): Float? =
+      SurroundingTimes.ttcAhead(dist, neighborSpeed, egoSpeed.toDouble())?.toFloat()
 
-  /** TTC when neighbor is behind ego: `dist / (neighborSpeed − egoSpeed)` when closing. */
-  private fun ttcBehind(dist: Double?, neighborSpeed: Double?, egoSpeed: Float): Float? {
-    dist ?: return null
-    if (dist == 0.0) return 0.0f
-    neighborSpeed ?: return null
-    val closing = neighborSpeed - egoSpeed
-    return if (closing > 0) (dist / closing).toFloat() else null
-  }
+  /** See [SurroundingTimes.ttcBehind]. */
+  private fun ttcBehind(dist: Double?, neighborSpeed: Double?, egoSpeed: Float): Float? =
+      SurroundingTimes.ttcBehind(dist, neighborSpeed, egoSpeed.toDouble())?.toFloat()
 
-  /** Time gap from ego's perspective: `dist / egoSpeed` (front directions). */
-  private fun tgEgo(dist: Double?, egoSpeed: Float): Float? {
-    dist ?: return null
-    if (dist == 0.0) return 0.0f
-    return if (egoSpeed > 0) (dist / egoSpeed).toFloat() else null
-  }
+  /** See [SurroundingTimes.tgEgo]. */
+  private fun tgEgo(dist: Double?, egoSpeed: Float): Float? =
+      SurroundingTimes.tgEgo(dist, egoSpeed.toDouble())?.toFloat()
 
-  /** Time gap from the follower's perspective: `dist / neighborSpeed` (rear directions). */
-  private fun tgNeighbor(dist: Double?, neighborSpeed: Double?): Float? {
-    dist ?: return null
-    if (dist == 0.0) return 0.0f
-    neighborSpeed ?: return null
-    return if (neighborSpeed > 0) (dist / neighborSpeed).toFloat() else null
-  }
+  /** See [SurroundingTimes.tgNeighbor]. */
+  private fun tgNeighbor(dist: Double?, neighborSpeed: Double?): Float? =
+      SurroundingTimes.tgNeighbor(dist, neighborSpeed)?.toFloat()
 
   private fun minOfNullable(a: Float?, b: Float?): Float? =
       when {

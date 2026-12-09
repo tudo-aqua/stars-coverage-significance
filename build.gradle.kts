@@ -163,6 +163,18 @@ val exportMutantFailures by
       workingDir = rootProject.projectDir
     }
 
+val exportStartScenarioFeatures by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Writes one feature row per starting scenario for the decision trees to postEvaluation/start_scenario_trees/data/ and creates the tree result tables. Args: --outputDir=, --ttcNotClosing=, --vehicleLength=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunStartScenarioFeatureExportKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 // ---------------------------------------------------------------------------------------------
 // Not part of the current pipeline. Uncomment a task to use it again.
 //
