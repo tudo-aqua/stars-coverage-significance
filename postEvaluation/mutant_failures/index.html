@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mutant failures (G0) — scenario_mutant_outcomes</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1:      #ffffff;
+    --page-plane:     #f9f9f7;
+    --text-primary:   #191919;
+    --text-secondary: #555550;
+    --text-muted:     #85847e;
+    --gridline:       #e6e5df;
+    --axis:           #a9a89f;
+    --border:         rgba(11,11,11,0.12);
+    --series-1:       #257de0;
+    --tint:           rgba(37,125,224,0.07);
+    --ref-line:       #191919;
+    --status-good:     #0a8a0a;
+    --status-critical: #c93434;
+    --diff-del:        #ffebe9;
+    --diff-del-strong: #ffb3ad;
+    --diff-add:        #e6ffec;
+    --diff-add-strong: #a6eeb8;
+    /* sequential blue, near-zero end first */
+    --seq: #cce3fd,#9dc8f7,#6aabf1,#338ced,#2370cd,#1757ac,#0e3d7e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-1:      #191919;
+      --page-plane:     #0f0f0f;
+      --text-primary:   #efefef;
+      --text-secondary: #b3b2ab;
+      --text-muted:     #8a8983;
+      --gridline:       #303030;
+      --axis:           #5c5b55;
+      --border:         rgba(255,255,255,0.14);
+      --series-1:       #338ced;
+      --tint:           rgba(51,140,237,0.10);
+      --ref-line:       #efefef;
+      --status-good:     #2fce2f;
+      --status-critical: #e66767;
+      --diff-del:        rgba(248,81,73,0.16);
+      --diff-del-strong: rgba(248,81,73,0.45);
+      --diff-add:        rgba(46,160,67,0.18);
+      --diff-add-strong: rgba(46,160,67,0.50);
+      /* near-zero end blends into the dark surface */
+      --seq: #0e3d7e,#1757ac,#2370cd,#257de0,#519ced,#84b9f3,#cce3fd;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--page-plane); color: var(--text-primary); }
+  header { padding: 20px clamp(16px, 4vw, 40px) 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  header h1 { margin: 0 0 4px; font-size: 1.45rem; }
+  .subtitle, .note { color: var(--text-secondary); margin: 6px 0; }
+  .note { font-size: 0.86rem; max-width: 90ch; }
+  nav { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; }
+  nav a { color: var(--text-secondary); }
+  main { padding: 8px clamp(16px, 4vw, 40px) 60px; max-width: 1400px; }
+  section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+            padding: 18px 20px; margin-top: 18px; }
+  section h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  section h3 { margin: 22px 0 4px; font-size: 0.98rem; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 14px 32px; margin-top: 14px; }
+  .tile .label { font-size: 0.78rem; color: var(--text-muted); }
+  .tile .value { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .sub { font-size: 0.78rem; color: var(--text-secondary); }
+
+  /* questions and their answers */
+  dl.qa { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--tint); }
+  dl.qa dt { font-weight: 600; margin-top: 8px; }
+  dl.qa dt:first-child { margin-top: 0; }
+  dl.qa dd { margin: 2px 0 0; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--gridline); vertical-align: top; }
+  th { color: var(--text-muted); font-weight: 500; position: sticky; top: 0; background: var(--surface-1); z-index: 1; }
+  td.num, th.num { text-align: right; }
+  td.center, th.center { text-align: center; }
+  code { font: 0.8rem/1.35 ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .scroll { max-height: 560px; overflow: auto; border: 1px solid var(--gridline); border-radius: 6px; }
+  .chart { overflow-x: auto; margin-top: 4px; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  svg text.val { fill: var(--text-primary); }
+  svg text.title { fill: var(--text-primary); font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 10px 0; font-size: 0.85rem; }
+  .controls input[type=number] { width: 7em; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 0.8rem; color: var(--text-secondary); margin: 8px 0 2px; align-items: center; }
+  .legend .key { display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .legend .key.bar { width: 16px; height: 10px; border-radius: 2px; background: var(--series-1); }
+  .legend .key.line { width: 2px; height: 14px; background: var(--ref-line); }
+  .legend .ramp { display: inline-flex; vertical-align: middle; margin: 0 6px; }
+  .legend .ramp span { width: 18px; height: 10px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 0.78rem;
+          background: var(--page-plane); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  button.chip { cursor: pointer; }
+  .chip.on { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  .status { white-space: nowrap; }
+  .status.bad { color: var(--status-critical); }
+  .status.ok { color: var(--status-good); }
+
+  /* git-style diff */
+  .diff { font: 0.78rem/1.45 ui-monospace, "Cascadia Code", Consolas, monospace; border: 1px solid var(--gridline);
+          border-radius: 4px; overflow-x: auto; min-width: 380px; }
+  .diff .l { display: grid; grid-template-columns: 3.4em 1.4em 1fr; white-space: pre; }
+  .diff .no { color: var(--text-muted); text-align: right; padding-right: 6px; user-select: none; }
+  .diff .sign { text-align: center; user-select: none; }
+  .diff .ctx { color: var(--text-muted); }
+  .diff .del { background: var(--diff-del); }
+  .diff .add { background: var(--diff-add); }
+  .diff .del mark { background: var(--diff-del-strong); color: inherit; border-radius: 2px; }
+  .diff .add mark { background: var(--diff-add-strong); color: inherit; border-radius: 2px; }
+
+  /* which-mutants-fail-together matrix */
+  table.matrix td.dot, table.matrix th.mut { text-align: center; padding: 4px 2px; min-width: 44px; }
+  table.matrix .dotmark { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--series-1); }
+  table.matrix tr.total td { color: var(--text-secondary); border-top: 1px solid var(--axis); }
+
+  .heatwrap { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px; }
+  .ytitle { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; color: var(--text-primary); text-align: center; }
+  .xtitle { font-size: 12px; color: var(--text-primary); }
+
+  #tooltip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); color: var(--text-primary);
+             border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 0.8rem;
+             box-shadow: 0 4px 14px rgba(0,0,0,0.2); max-width: 640px; display: none; }
+  #tooltip .k { color: var(--text-muted); }
+  .missing { color: var(--status-critical); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mutant failures under the accident oracle (G0)</h1>
+  <p class="subtitle" id="subtitle">Loading…</p>
+  <nav>
+    <a href="#overview">Overview</a>
+    <a href="#mutants">How many mutants fail, and how often?</a>
+    <a href="#scenarios">Failing scenarios</a>
+    <a href="#overlap">Overlap between mutants</a>
+    <a href="#explorer">Subset explorer</a>
+    <a href="#tables">Scenario table</a>
+  </nav>
+</header>
+<main>
+  <p id="error" class="missing"></p>
+
+  <section id="overview">
+    <h2>Overview</h2>
+    <p class="note">A mutant <b>fails in a scenario</b> (in mutation-testing terms: the scenario kills it) when the
+      mutant has an accident in that scenario and the unmutated autopilot (the baseline) does not (D9 in
+      <code>docs/test-bed-plan.md</code>). Scenarios in which the baseline crashes are removed from the pool.
+      A <b>failing mutant</b> fails in at least one scenario; a <b>failing scenario</b> makes at least one mutant fail.</p>
+    <div class="tiles" id="tiles"></div>
+    <div id="rowWarning" class="note missing"></div>
+  </section>
+
+  <section id="mutants">
+    <h2>How many mutants fail, and how often?</h2>
+    <dl class="qa" id="mutantAnswer"></dl>
+    <h3>Number of failing scenarios per failing mutant</h3>
+    <p class="note">One bar per failing mutant: in how many scenarios of the pool it fails. The vertical line is the
+      rarity target, in scenarios. Hover a bar for the mutant's code change.</p>
+    <div class="legend" id="mutantLegend"></div>
+    <div class="chart" id="mutantBars"></div>
+    <div class="controls">
+      <label>Rarity target (share of the pool) <input type="number" id="target" step="any" value="0.00001"></label>
+      <label>α of the one-sided binomial test <input type="number" id="alpha" step="any" value="0.01"></label>
+    </div>
+    <h3>What each mutant changed</h3>
+    <p class="note">The change of each mutant against <code>Autopilot.kt</code>, as in <code>git diff</code>:
+      <b>−</b> lines (red) are the original, <b>+</b> lines (green) the mutant's version, the changed characters are
+      highlighted; grey lines are unchanged context. Line numbers refer to <code>Autopilot.kt</code>.</p>
+    <div class="controls"><label><input type="checkbox" id="showAll"> Also show the mutants that never fail</label></div>
+    <div class="scroll" id="mutantTable"></div>
+    <h3>Per mutation operator</h3>
+    <div id="operatorTable"></div>
+  </section>
+
+  <section id="scenarios">
+    <h2>Failing scenarios</h2>
+    <dl class="qa" id="scenarioAnswer"></dl>
+    <h3>How many of the failing mutants fail in each failing scenario</h3>
+    <p class="note" id="scenarioChartNote"></p>
+    <div class="legend" id="scenarioLegend"></div>
+    <div class="chart" id="scenarioBars"></div>
+    <h3>Smallest test suite that makes every failing mutant fail</h3>
+    <dl class="qa" id="coverAnswer"></dl>
+    <div id="cover"></div>
+  </section>
+
+  <section id="overlap">
+    <h2>Overlap (Schnittmenge) between mutants</h2>
+    <dl class="qa" id="overlapAnswer"></dl>
+
+    <h3>Which mutants fail together?</h3>
+    <p class="note">Each row is a set of scenarios in which exactly the marked mutants fail, and no other failing
+      mutant. Read a row to see which mutants a scenario finds together; read a column to see where a mutant fails.
+      The last row counts, per mutant, all scenarios in which it fails.</p>
+    <div class="scroll" id="matrix"></div>
+
+    <h3>Groups of mutants that fail in exactly the same scenarios</h3>
+    <p class="note">Mutants in one group cannot be told apart by these scenarios: every scenario that finds one of them
+      finds all of them. The last column relates the groups' scenario sets to each other.</p>
+    <div id="groupTable"></div>
+
+    <h3>Pairwise overlap</h3>
+    <p class="note">Cell (row A, column B): the number in the cell is how many scenarios make <i>both</i> A and B fail;
+      the diagonal is the mutant's own number of failing scenarios. The colour is the Jaccard index
+      |A ∩ B| / |A ∪ B| of their failing-scenario sets: 1 means they fail in exactly the same scenarios,
+      0 (empty cell) means no scenario makes both fail.</p>
+    <div class="legend" id="heatLegend"></div>
+    <div class="heatwrap"><div class="ytitle">Mutant A (row)</div><div><div class="xtitle">Mutant B (column)</div><div class="chart" id="heatmap"></div></div></div>
+  </section>
+
+  <section id="explorer">
+    <h2>Subset explorer</h2>
+    <p class="note">Select failing mutants (chips, grouped as above) to see in how many scenarios <b>all</b> of them fail
+      (intersection), <b>any</b> of them fails (union), and <b>exactly</b> this set fails and no other failing mutant.</p>
+    <div class="controls">
+      <button id="selClear" type="button">Clear selection</button>
+      <button id="selAll" type="button">Select all failing mutants</button>
+    </div>
+    <div class="chips" id="selChips"></div>
+    <dl class="qa" id="selAnswer"></dl>
+    <div id="selTable"></div>
+  </section>
+
+  <section id="tables">
+    <h2>Failing scenarios</h2>
+    <p class="note">Most failing mutants first; at most 1,000 rows. The scenario name is the
+      <code>humanReadableScenarioId</code>: one <code>[row][lane]type@position v speed</code> entry per occupied cell.</p>
+    <div class="scroll" id="scenarioTable"></div>
+  </section>
+</main>
+<div id="tooltip"></div>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("en-US");
+const pct = (x, digits = 1) => (100 * x).toFixed(digits) + "%";
+const share = (x) => x === 0 ? "0" : x >= 0.001 ? pct(x, 2) : x.toExponential(2);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
+const qa = (pairs) => pairs.map(([q, a]) => `<dt>${q}</dt><dd>${a}</dd>`).join("");
+
+/* ---------- tooltip ---------- */
+const tip = $("tooltip");
+function showTip(html, ev) {
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + pad, y = ev.clientY + pad;
+  if (x + w > innerWidth) x = Math.max(4, ev.clientX - w - pad);
+  if (y + h > innerHeight) y = Math.max(4, ev.clientY - h - pad);
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+function bindTips(root, html) {
+  root.querySelectorAll("[data-tip]").forEach((el) => {
+    el.addEventListener("mousemove", (ev) => showTip(html(el.dataset.tip), ev));
+    el.addEventListener("mouseleave", hideTip);
+  });
+}
+
+/* ---------- statistics ---------- */
+/** P(X >= k) for X ~ Binomial(n, p). */
+function binomUpperTail(k, n, p) {
+  if (k <= 0) return 1;
+  if (p <= 0) return 0;
+  const mean = n * p, sd = Math.sqrt(n * p * (1 - p));
+  if (k > mean + 40 * sd + 40) return 0;
+  let logPmf = n * Math.log1p(-p), cdf = 0;
+  for (let i = 0; i < k; i++) {
+    cdf += Math.exp(logPmf);
+    logPmf += Math.log(n - i) - Math.log(i + 1) + Math.log(p) - Math.log1p(-p);
+  }
+  return Math.max(0, 1 - cdf);
+}
+
+/* ---------- data model ---------- */
+const D = window.MUTANT_FAILURES;
+if (!D) {
+  $("error").textContent = "data.js not found. Run ./gradlew exportMutantFailures first; it writes data.js next to this file.";
+  throw new Error("no data");
+}
+const OPERATOR_SHORT = {
+  ArithmeticReplacementOperator: "arithmetic", LiteralOffByOneOperator: "literal ±1", LiteralScaleOperator: "literal scale",
+  LogicalReplacementOperator: "logical", UnaryRemovalOperator: "unary removal",
+};
+const opShort = (m) => OPERATOR_SHORT[m.operator] || m.operator || "?";
+const ctrlById = new Map(D.controllers.map((c) => [c.id, c]));
+const baseline = D.controllers.find((c) => c.role === "baseline");
+const aiPilot = D.controllers.find((c) => c.role === "aipilot");
+const mutants = D.controllers.filter((c) => c.role === "mutant");
+const scenarioName = new Map(D.scenarios.map((s) => [s.id, s.name]));
+const label = (c) => "M" + c.number;
+
+const baselineScenarios = new Set();
+for (const [s, m] of D.accidents) if (baseline && m === baseline.id) baselineScenarios.add(s);
+const pool = D.scenarioCount - baselineScenarios.size;
+
+const failsIn = new Map(mutants.map((m) => [m.id, []]));       // mutant id -> scenario ids
+let aiPilotAccidents = 0;
+for (const [s, m] of D.accidents) {
+  if (aiPilot && m === aiPilot.id) { aiPilotAccidents++; continue; }
+  if (!failsIn.has(m) || baselineScenarios.has(s)) continue;
+  failsIn.get(m).push(s);
+}
+for (const list of failsIn.values()) list.sort((a, b) => a - b);
+const setKey = (m) => failsIn.get(m.id).join(",");
+// Most failing scenarios first; mutants with identical scenario sets stay next to each other.
+const failing = mutants.filter((m) => failsIn.get(m.id).length > 0).sort((a, b) =>
+  failsIn.get(b.id).length - failsIn.get(a.id).length || setKey(a).localeCompare(setKey(b)) || a.number - b.number);
+const F = failing.length;
+const count = failing.map((m) => failsIn.get(m.id).length);
+
+const scenFails = new Map();                                   // scenario id -> failing-mutant indices
+failing.forEach((m, i) => { for (const s of failsIn.get(m.id)) {
+  if (!scenFails.has(s)) scenFails.set(s, []);
+  scenFails.get(s).push(i);
+}});
+const failingScenarios = [...scenFails.keys()].sort((a, b) => scenFails.get(b).length - scenFails.get(a).length || a - b);
+let failPairs = 0; for (const k of count) failPairs += k;
+
+const inter = new Int32Array(F * F);                           // shared failing scenarios per pair
+for (const set of scenFails.values())
+  for (const a of set) for (const b of set) inter[a * F + b]++;
+
+/* groups: identical failing-scenario sets */
+const groups = [];                                             // { name, members: [i], scenarios: [s] }
+{
+  const byKey = new Map();
+  failing.forEach((m, i) => {
+    const k = setKey(m);
+    if (!byKey.has(k)) { byKey.set(k, { members: [], scenarios: failsIn.get(m.id) }); groups.push(byKey.get(k)); }
+    byKey.get(k).members.push(i);
+  });
+  groups.forEach((g, gi) => (g.name = gi < 26 ? String.fromCharCode(65 + gi) : "G" + (gi + 1)));
+}
+const groupOf = new Array(F);
+groups.forEach((g) => g.members.forEach((i) => (groupOf[i] = g)));
+const groupLabel = (g) => `group ${g.name}`;
+const mutantList = (idx) => idx.map((i) => label(failing[i])).join(", ");
+const scenList = (ids, max = 6) => ids.slice(0, max).join(", ") + (ids.length > max ? `, … (${fmt(ids.length - max)} more)` : "");
+
+/* ---------- diff rendering ---------- */
+function dedent(lines) {
+  const ind = Math.min(...lines.filter((l) => l.text.trim()).map((l) => l.text.match(/^ */)[0].length));
+  return lines.map((l) => ({ ...l, text: l.text.slice(Number.isFinite(ind) ? ind : 0) }));
+}
+/** Marks the differing middle of a one-line change. */
+function markChange(before, after) {
+  let p = 0;
+  while (p < before.length && p < after.length && before[p] === after[p]) p++;
+  let s = 0;
+  while (s < before.length - p && s < after.length - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
+  const wrap = (t) => esc(t.slice(0, p)) + (t.length - s > p ? `<mark>${esc(t.slice(p, t.length - s))}</mark>` : "") + esc(t.slice(t.length - s));
+  return [wrap(before), wrap(after)];
+}
+function diffHtml(m, { context = true } = {}) {
+  if (!m.diff || !m.diff.length) return `<span class="note">no diff (source not found)</span>`;
+  const lines = dedent(context ? m.diff : m.diff.filter((l) => l.kind !== " "));
+  const del = lines.filter((l) => l.kind === "-"), add = lines.filter((l) => l.kind === "+");
+  const marked = new Map();
+  if (del.length === 1 && add.length === 1) {
+    const [b, a] = markChange(del[0].text, add[0].text);
+    marked.set(del[0], b); marked.set(add[0], a);
+  }
+  return `<div class="diff">` + lines.map((l) => {
+    const cls = l.kind === "-" ? "del" : l.kind === "+" ? "add" : "ctx";
+    const sign = l.kind === "-" ? "−" : l.kind === "+" ? "+" : "";
+    return `<div class="l ${cls}"><span class="no">${l.line ?? ""}</span><span class="sign">${sign}</span><span>${marked.get(l) ?? esc(l.text)}</span></div>`;
+  }).join("") + `</div>`;
+}
+function mutantTipHtml(m) {
+  const k = failsIn.get(m.id).length;
+  return `<b>${label(m)}</b> · ${esc(m.operator || "?")}<br>` +
+    `<span class="k">fails in</span> ${plural(k, "scenario")} (${share(k / pool)} of the pool)` +
+    (k ? `: ${scenList(failsIn.get(m.id))}` : "") + `<div style="margin-top:6px">${diffHtml(m, { context: false })}</div>`;
+}
+
+/* ---------- charts ---------- */
+function niceStep(max, ticks = 5) {
+  const raw = Math.max(1, max / ticks), mag = 10 ** Math.floor(Math.log10(raw));
+  for (const f of [1, 2, 5, 10]) if (f * mag >= raw) return Math.max(1, f * mag);
+  return 10 * mag;
+}
+/**
+ * Horizontal bar chart: one row per item, value at the bar tip, x-axis with ticks and a title, optional
+ * reference line. Linear scale unless the values span more than two orders of magnitude.
+ */
+function hbarChart(container, { rows, xTitle, yTitle, domainMax, ref, labelWidth = 150 }) {
+  const rowH = 20, left = labelWidth + 34, right = 70, top = 12;
+  const width = Math.max(620, Math.min(1100, container.clientWidth || 900));
+  const plotW = width - left - right, plotH = rows.length * rowH;
+  const bottom = 46, h = top + plotH + bottom;
+  const vals = rows.map((r) => r.value).filter((v) => v > 0);
+  const maxV = Math.max(1, domainMax ?? 0, ...vals, ref ? ref.value : 0);
+  const log = vals.length && maxV / Math.min(...vals) > 100;
+  let x, ticks;
+  if (log) {
+    const lmax = Math.ceil(Math.log10(maxV));
+    x = (v) => left + plotW * (Math.log10(Math.max(v, 0.5)) - Math.log10(0.5)) / (lmax - Math.log10(0.5));
+    ticks = Array.from({ length: lmax + 1 }, (_, e) => 10 ** e);
+  } else {
+    const step = niceStep(maxV), top_ = Math.ceil(maxV / step) * step;
+    x = (v) => left + plotW * v / top_;
+    ticks = Array.from({ length: Math.round(top_ / step) + 1 }, (_, i) => i * step);
+  }
+  let s = `<svg width="${width}" height="${h}" role="img" aria-label="${esc(xTitle)}">`;
+  for (const t of ticks) {
+    const xx = x(t);
+    s += `<line x1="${xx}" x2="${xx}" y1="${top}" y2="${top + plotH}" stroke="var(--gridline)"/>`;
+    s += `<text x="${xx}" y="${top + plotH + 14}" text-anchor="middle">${fmt(t)}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const y = top + i * rowH, x0 = x(log ? 0.5 : 0), x1 = Math.max(x0 + 2, x(r.value)), bh = 12, by = y + (rowH - bh) / 2;
+    s += `<text x="${left - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(r.label)}</text>`;
+    if (r.value > 0) {
+      const rr = Math.min(4, (x1 - x0) / 2);
+      s += `<path d="M${x0},${by} H${x1 - rr} a${rr},${rr} 0 0 1 ${rr},${rr} V${by + bh - rr} a${rr},${rr} 0 0 1 ${-rr},${rr} H${x0} Z" fill="var(--series-1)"/>`;
+    }
+    s += `<text class="val" x="${x1 + 5}" y="${y + rowH / 2 + 4}">${fmt(r.value)}</text>`;
+    s += `<rect x="0" y="${y}" width="${width}" height="${rowH}" fill="transparent" data-tip="${i}"/>`;
+  });
+  s += `<line x1="${x(log ? 0.5 : 0)}" x2="${x(log ? 0.5 : 0)}" y1="${top}" y2="${top + plotH}" stroke="var(--axis)"/>`;
+  s += `<line x1="${left}" x2="${left + plotW}" y1="${top + plotH}" y2="${top + plotH}" stroke="var(--axis)"/>`;
+  if (ref) {
+    const rx = x(ref.value);
+    s += `<line x1="${rx}" x2="${rx}" y1="${top}" y2="${top + plotH}" stroke="var(--ref-line)" stroke-width="2"/>`;
+  }
+  s += `<text class="title" x="${left + plotW / 2}" y="${h - 8}" text-anchor="middle">${esc(xTitle)}${log ? " (log scale)" : ""}</text>`;
+  s += `<text class="title" transform="translate(12 ${top + plotH / 2}) rotate(-90)" text-anchor="middle">${esc(yTitle)}</text>`;
+  container.innerHTML = s + "</svg>";
+  bindTips(container, (i) => rows[+i].tip);
+}
+
+/* ---------- overview ---------- */
+function tile(labelText, value, sub = "") {
+  return `<div class="tile"><div class="label">${labelText}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+}
+$("subtitle").textContent = `Exported ${D.generatedAt.replace("T", " ").replace(/\..*$/, "")} UTC · ` +
+  `${fmt(D.scenarioCount)} scenarios × ${fmt(mutants.length)} mutants`;
+$("tiles").innerHTML = [
+  tile("Failing mutants", `${fmt(F)} / ${fmt(mutants.length)}`, pct(F / mutants.length) + " of all mutants"),
+  tile("Failing scenarios", `${fmt(failingScenarios.length)} / ${fmt(pool)}`, share(failingScenarios.length / pool) + " of the pool"),
+  tile("(scenario, mutant) failures", fmt(failPairs), "pairs in which the mutant fails"),
+  tile("Scenario pool", fmt(pool), `${fmt(D.scenarioCount)} scenarios minus ${fmt(baselineScenarios.size)} baseline crashes`),
+  aiPilot ? tile("AiPilot accidents", fmt(aiPilotAccidents), "not a mutant; not counted") : "",
+].join("");
+const incomplete = D.controllers.filter((c) => c.rows !== D.scenarioCount);
+if (incomplete.length) $("rowWarning").textContent =
+  `${incomplete.length} controllers do not have one row per scenario (e.g. ${incomplete.slice(0, 5).map((c) => c.className + ": " + fmt(c.rows)).join(", ")}). Missing rows count as "no accident".`;
+
+/* ---------- how many mutants fail, and how often ---------- */
+const targetShare = () => parseFloat($("target").value) || 0;
+const alphaValue = () => parseFloat($("alpha").value) || 0.01;
+function rarity(m) {
+  const k = failsIn.get(m.id).length, p = binomUpperTail(k, pool, targetShare());
+  return { k, p, tooFrequent: targetShare() > 0 && k > 0 && p < alphaValue() };
+}
+function drawMutantSection() {
+  const target = targetShare();
+  if (F === 0) {
+    $("mutantAnswer").innerHTML = qa([["How many mutants fail?", `None of the ${fmt(mutants.length)} mutants fails in any scenario.`]]);
+    $("mutantBars").innerHTML = ""; $("mutantLegend").innerHTML = "";
+  } else {
+    const byCount = new Map();
+    count.forEach((k) => byCount.set(k, (byCount.get(k) || 0) + 1));
+    const dist = [...byCount].sort((a, b) => b[0] - a[0]).map(([k, n]) => `${plural(n, "mutant")} in ${plural(k, "scenario")}`).join(", ");
+    const tooFrequent = failing.filter((m) => rarity(m).tooFrequent);
+    $("mutantAnswer").innerHTML = qa([
+      ["How many mutants fail?", `<b>${fmt(F)} of ${fmt(mutants.length)} mutants</b> (${pct(F / mutants.length)}) fail in at least one scenario. The other ${fmt(mutants.length - F)} never fail.`],
+      ["How often do they fail?", `Each failing mutant fails in <b>${fmt(count[F - 1])} to ${fmt(count[0])}</b> of the ${fmt(pool)} scenarios ` +
+        `(${share(count[F - 1] / pool)} to ${share(count[0] / pool)} of the pool): ${dist}.`],
+      [`Are they rarer than the target (${share(target)} of the pool = ${(target * pool).toFixed(1)} scenarios)?`,
+        tooFrequent.length
+          ? `<b>${fmt(tooFrequent.length)} of ${fmt(F)}</b> fail significantly more often (one-sided binomial test, α = ${alphaValue()}): ${tooFrequent.map(label).join(", ")}.`
+          : `Yes: none of the ${fmt(F)} fails significantly more often than the target (one-sided binomial test, α = ${alphaValue()}).`],
+    ]);
+    $("mutantLegend").innerHTML = `<span><span class="key bar"></span>scenarios in which the mutant fails</span>` +
+      (target > 0 ? `<span><span class="key line"></span>rarity target: ${share(target)} of the pool = ${(target * pool).toFixed(1)} scenarios</span>` : "");
+    hbarChart($("mutantBars"), {
+      rows: failing.map((m, i) => ({ label: `${label(m)} · ${opShort(m)}`, value: count[i], tip: mutantTipHtml(m) })),
+      xTitle: "Number of scenarios in which the mutant fails",
+      yTitle: "Failing mutant",
+      ref: target > 0 ? { value: target * pool } : null,
+    });
+  }
+  drawMutantTable();
+}
+function drawMutantTable() {
+  const rows = $("showAll").checked
+    ? [...failing, ...mutants.filter((m) => !failsIn.get(m.id).length).sort((a, b) => a.number - b.number)]
+    : failing;
+  let t = `<table><tr><th>Mutant</th><th>Operator</th><th class="num">Fails in</th><th class="num">Share of pool</th><th>Rarity target</th><th>Change in Autopilot.kt</th></tr>`;
+  for (const m of rows) {
+    const r = rarity(m);
+    const status = r.k === 0 ? '<span class="note">never fails</span>' : r.tooFrequent
+      ? `<span class="status bad">▲ too frequent</span><br><span class="note">p = ${r.p.toExponential(1)}</span>`
+      : `<span class="status ok">✓ consistent</span><br><span class="note">p = ${r.p.toFixed(2)}</span>`;
+    t += `<tr><td>${label(m)}${failsIn.get(m.id).length ? `<br><span class="note">${groupLabel(groupOf[failing.indexOf(m)])}</span>` : ""}</td>` +
+      `<td>${esc(m.operator)}</td><td class="num">${plural(r.k, "scenario")}</td><td class="num">${share(r.k / pool)}</td>` +
+      `<td>${status}</td><td>${diffHtml(m)}</td></tr>`;
+  }
+  $("mutantTable").innerHTML = t + "</table>";
+}
+function drawOperatorTable() {
+  const ops = new Map();
+  for (const m of mutants) {
+    const op = m.operator || "(unknown)";
+    if (!ops.has(op)) ops.set(op, { total: 0, failing: 0, pairs: 0 });
+    const o = ops.get(op), k = failsIn.get(m.id).length;
+    o.total++; if (k) o.failing++; o.pairs += k;
+  }
+  let t = `<table><tr><th>Operator</th><th class="num">Mutants</th><th class="num">Failing mutants</th><th class="num">Share failing</th><th class="num">(scenario, mutant) failures</th></tr>`;
+  for (const [op, o] of [...ops].sort((a, b) => b[1].failing - a[1].failing || b[1].total - a[1].total))
+    t += `<tr><td>${esc(op)}</td><td class="num">${fmt(o.total)}</td><td class="num">${fmt(o.failing)}</td><td class="num">${pct(o.failing / o.total)}</td><td class="num">${fmt(o.pairs)}</td></tr>`;
+  $("operatorTable").innerHTML = t + "</table>";
+}
+
+/* ---------- failing scenarios ---------- */
+const MAX_SCENARIO_BARS = 50;
+function drawScenarioSection() {
+  if (!failingScenarios.length) {
+    $("scenarioAnswer").innerHTML = qa([["How many scenarios fail?", "None."]]);
+    return;
+  }
+  const n = failingScenarios.length;
+  const allFail = failingScenarios.filter((s) => scenFails.get(s).length === F);
+  const mean = failPairs / n;
+  const byK = new Map();
+  for (const s of failingScenarios) {
+    const k = scenFails.get(s).length;
+    if (!byK.has(k)) byK.set(k, []);
+    byK.get(k).push(s);
+  }
+  const perK = [...byK].sort((a, b) => b[0] - a[0]).map(([k, ss]) => {
+    const sets = new Set(ss.map((s) => scenFails.get(s).join(",")));
+    const which = k === F ? "all of them" : sets.size === 1 ? mutantList(scenFails.get(ss[0])) : "various combinations";
+    return `${plural(ss.length, "scenario")}: ${fmt(k)} of ${fmt(F)} (${which})`;
+  });
+  const best = failingScenarios[0];
+  $("scenarioAnswer").innerHTML = qa([
+    ["How many scenarios fail?", `<b>${fmt(n)} of ${fmt(pool)}</b> scenarios (${share(n / pool)} of the pool) make at least one mutant fail.`],
+    [`In each failing scenario, how many of the ${fmt(F)} failing mutants fail?`,
+      `On average <b>${mean.toFixed(1)} of ${fmt(F)}</b> (${pct(mean / F)}). ${perK.join("; ")}.`],
+    [`Is there a scenario in which all ${fmt(F)} failing mutants fail?`,
+      allFail.length
+        ? `<b>Yes, ${plural(allFail.length, "scenario")}</b>: ${scenList(allFail, 10)}.`
+        : `<b>No.</b> The scenario with the most failing mutants, ${best}, makes ${fmt(scenFails.get(best).length)} of ${fmt(F)} fail (${pct(scenFails.get(best).length / F)}).`],
+  ]);
+
+  const shown = failingScenarios.slice(0, MAX_SCENARIO_BARS);
+  $("scenarioChartNote").textContent = `One bar per failing scenario: how many of the ${F} failing mutants fail in it. ` +
+    `The vertical line marks all ${F} failing mutants.` + (n > shown.length ? ` Showing the ${shown.length} scenarios with the most failing mutants of ${fmt(n)}; all are in the table at the bottom.` : "");
+  $("scenarioLegend").innerHTML = `<span><span class="key bar"></span>failing mutants that fail in the scenario</span>` +
+    `<span><span class="key line"></span>all ${F} failing mutants</span>`;
+  hbarChart($("scenarioBars"), {
+    rows: shown.map((s) => ({ label: `scenario ${s}`, value: scenFails.get(s).length,
+      tip: `<b>Scenario ${s}</b><br><code>${esc(scenarioName.get(s) ?? "")}</code><br>` +
+        `${fmt(scenFails.get(s).length)} of ${F} failing mutants fail: ${mutantList(scenFails.get(s))}` })),
+    xTitle: "Number of failing mutants that fail in the scenario",
+    yTitle: "Failing scenario",
+    domainMax: F,
+    ref: { value: F },
+    labelWidth: 110,
+  });
+
+  // greedy set cover = smallest test suite (upper bound)
+  const covered = new Uint8Array(F), picks = [];
+  let left = F;
+  while (left > 0) {
+    let bestS = null, bestGain = 0;
+    for (const s of failingScenarios) {
+      let g = 0; for (const i of scenFails.get(s)) if (!covered[i]) g++;
+      if (g > bestGain) { bestGain = g; bestS = s; }
+    }
+    if (bestS === null) break;
+    const newly = scenFails.get(bestS).filter((i) => !covered[i]);
+    newly.forEach((i) => (covered[i] = 1)); left -= newly.length;
+    picks.push({ s: bestS, newly });
+  }
+  const q = `How many scenarios does a test suite need so that each of the ${fmt(F)} failing mutants fails in at least one of them?`;
+  $("coverAnswer").innerHTML = qa([[q, picks.length === 1
+    ? `<b>One scenario is enough</b>, because a single scenario makes all ${fmt(F)} fail. ` +
+      (allFail.length > 1 ? `Any of the ${fmt(allFail.length)} scenarios listed above would do; the table shows the first.` : "")
+    : `<b>${fmt(picks.length)} scenarios</b> are enough (found greedily: each step adds the scenario that makes the most ` +
+      `not-yet-covered mutants fail; the true minimum is at most this). No smaller suite was searched for.`]]);
+  let t = `<table><tr><th class="num">Step</th><th>Scenario added to the suite</th><th class="num">Failing mutants in it</th><th>Mutants it adds to the suite</th></tr>`;
+  picks.forEach((p, i) => {
+    t += `<tr><td class="num">${i + 1}</td><td>${p.s}<br><code class="note">${esc(scenarioName.get(p.s) ?? "")}</code></td>` +
+      `<td class="num">${scenFails.get(p.s).length}</td><td>${mutantList(p.newly)}</td></tr>`;
+  });
+  $("cover").innerHTML = t + "</table>";
+}
+
+/* ---------- overlap ---------- */
+function relation(g, h) {
+  const a = new Set(g.scenarios), shared = h.scenarios.filter((s) => a.has(s)).length;
+  if (!shared) return null;
+  if (shared === g.scenarios.length && shared === h.scenarios.length) return null; // same group
+  if (shared === g.scenarios.length)
+    return `all of its ${plural(g.scenarios.length, "scenario")} also make ${groupLabel(h)} fail: whatever finds ${groupLabel(g)} also finds ${groupLabel(h)}`;
+  if (shared === h.scenarios.length)
+    return `includes all ${plural(h.scenarios.length, "scenario")} of ${groupLabel(h)}`;
+  return `shares ${plural(shared, "scenario")} with ${groupLabel(h)}`;
+}
+function drawOverlapSection() {
+  if (!F) { $("overlapAnswer").innerHTML = ""; return; }
+  const sentences = [];
+  for (const g of groups) for (const h of groups) if (g !== h) {
+    const shared = h.scenarios.filter((s) => g.scenarios.includes(s)).length;
+    if (shared === g.scenarios.length && shared < h.scenarios.length)
+      sentences.push(`every scenario that makes ${groupLabel(g)} fail also makes ${groupLabel(h)} fail`);
+  }
+  const disjoint = [];
+  for (let a = 0; a < groups.length; a++) for (let b = a + 1; b < groups.length; b++)
+    if (!groups[a].scenarios.some((s) => groups[b].scenarios.includes(s))) disjoint.push(`${groups[a].name}–${groups[b].name}`);
+  $("overlapAnswer").innerHTML = qa([
+    ["Do different mutants fail in the same scenarios?",
+      `The ${fmt(F)} failing mutants fall into <b>${plural(groups.length, "group")}</b> of mutants that fail in exactly the same scenarios: ` +
+      groups.map((g) => `${groupLabel(g)} (${mutantList(g.members)}) fails in ${plural(g.scenarios.length, "scenario")}`).join("; ") + "."],
+    ["How do the groups overlap?",
+      (sentences.length ? sentences.join("; ").replace(/^./, (c) => c.toUpperCase()) + ". " : "") +
+      (disjoint.length ? `No shared scenario between groups ${disjoint.slice(0, 20).join(", ")}${disjoint.length > 20 ? ", …" : ""}.` : (groups.length > 1 && !sentences.length ? "The groups partly overlap; see the matrix." : ""))],
+  ]);
+
+  // matrix: rows = distinct sets of failing mutants, columns = failing mutants
+  const combos = new Map();
+  for (const s of failingScenarios) {
+    const key = scenFails.get(s).join(",");
+    if (!combos.has(key)) combos.set(key, []);
+    combos.get(key).push(s);
+  }
+  const rows = [...combos].sort((a, b) => b[1].length - a[1].length || b[0].split(",").length - a[0].split(",").length).slice(0, 60);
+  let t = `<table class="matrix"><tr><th>Scenarios in which exactly these mutants fail</th><th class="num">Mutants</th>` +
+    failing.map((m, i) => `<th class="mut" title="${esc(m.operator)}">${label(m)}<br><span class="note">${groupOf[i].name}</span></th>`).join("") + `</tr>`;
+  for (const [key, ss] of rows) {
+    const set = new Set(key.split(",").map(Number));
+    t += `<tr><td>${plural(ss.length, "scenario")}<br><span class="note">${scenList(ss)}</span></td><td class="num">${set.size}</td>` +
+      failing.map((_, i) => `<td class="dot">${set.has(i) ? '<span class="dotmark" role="img" aria-label="fails"></span>' : ""}</td>`).join("") + `</tr>`;
+  }
+  t += `<tr class="total"><td>Scenarios in which the mutant fails</td><td></td>` + count.map((k) => `<td class="center">${fmt(k)}</td>`).join("") + `</tr>`;
+  $("matrix").innerHTML = t + "</table>" +
+    (combos.size > rows.length ? `<p class="note">Showing the ${rows.length} most frequent of ${fmt(combos.size)} combinations.</p>` : "");
+
+  // groups table
+  let g = `<table><tr><th>Group</th><th>Mutants</th><th>Fails in</th><th>Relation to the other groups</th></tr>`;
+  for (const grp of groups) {
+    const rel = groups.filter((h) => h !== grp).map((h) => relation(grp, h)).filter(Boolean);
+    g += `<tr><td>${grp.name}</td><td>${mutantList(grp.members)}</td>` +
+      `<td>${plural(grp.scenarios.length, "scenario")}<br><span class="note">${scenList(grp.scenarios)}</span></td>` +
+      `<td>${rel.length ? rel.join("; ") : '<span class="note">no scenario shared with another group</span>'}</td></tr>`;
+  }
+  $("groupTable").innerHTML = g + "</table>";
+  drawHeatmap();
+}
+
+function seqRamp() { return cssVar("--seq").split(",").map((c) => c.trim()); }
+function luminance(hex) {
+  const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function drawHeatmap() {
+  const ramp = seqRamp();
+  $("heatLegend").innerHTML = `<span>Jaccard index: 0 <span class="ramp">${ramp.map((c) => `<span style="background:${c}"></span>`).join("")}</span> 1 (identical scenario sets)</span>` +
+    `<span>empty cell: no shared scenario</span><span>number: scenarios in which both fail</span>`;
+  const cell = Math.max(4, Math.min(44, Math.floor(760 / F))), lab = cell >= 9 ? 64 : 0;
+  const size = lab + F * cell;
+  const dpr = window.devicePixelRatio || 1;
+  const cv = document.createElement("canvas");
+  cv.width = size * dpr; cv.height = size * dpr; cv.style.width = size + "px"; cv.style.height = size + "px";
+  cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Pairwise overlap of failing mutants");
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const gap = cell >= 6 ? 2 : 0;
+  for (let a = 0; a < F; a++) for (let b = 0; b < F; b++) {
+    const n = inter[a * F + b];
+    const x = lab + b * cell, y = lab + a * cell;
+    if (!n) {
+      g.strokeStyle = cssVar("--gridline"); g.lineWidth = 1;
+      if (cell >= 6) g.strokeRect(x + 0.5, y + 0.5, cell - gap - 1, cell - gap - 1);
+      continue;
+    }
+    const j = n / (count[a] + count[b] - n);
+    const color = ramp[Math.min(ramp.length - 1, Math.floor(j * ramp.length))];
+    g.fillStyle = color; g.fillRect(x, y, cell - gap, cell - gap);
+    if (cell >= 22) {
+      g.fillStyle = luminance(color) > 0.35 ? "#191919" : "#ffffff";
+      g.font = `600 ${Math.min(13, cell / 2.6)}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(fmt(n), x + (cell - gap) / 2, y + (cell - gap) / 2);
+    }
+  }
+  if (lab) {
+    g.fillStyle = cssVar("--text-secondary"); g.font = `${Math.min(11, cell)}px system-ui, sans-serif`;
+    g.textAlign = "right"; g.textBaseline = "middle";
+    failing.forEach((m, i) => g.fillText(`${label(m)} ${groupOf[i].name}`, lab - 6, lab + i * cell + (cell - gap) / 2));
+    failing.forEach((m, i) => { g.save(); g.translate(lab + i * cell + (cell - gap) / 2, lab - 6); g.rotate(-Math.PI / 2); g.textAlign = "left"; g.fillText(`${label(m)} ${groupOf[i].name}`, 0, 0); g.restore(); });
+  }
+  cv.addEventListener("mousemove", (ev) => {
+    const r = cv.getBoundingClientRect(), a = Math.floor((ev.clientY - r.top - lab) / cell), b = Math.floor((ev.clientX - r.left - lab) / cell);
+    if (a < 0 || b < 0 || a >= F || b >= F) return hideTip();
+    const n = inter[a * F + b];
+    showTip(a === b
+      ? `<b>${label(failing[a])}</b> fails in ${plural(count[a], "scenario")}`
+      : `<b>${label(failing[a])}</b> (${plural(count[a], "scenario")}) and <b>${label(failing[b])}</b> (${plural(count[b], "scenario")})<br>` +
+        `both fail in <b>${plural(n, "scenario")}</b> · Jaccard ${(n / (count[a] + count[b] - n)).toFixed(2)}`, ev);
+  });
+  cv.addEventListener("mouseleave", hideTip);
+  $("heatmap").innerHTML = ""; $("heatmap").appendChild(cv);
+}
+
+/* ---------- explorer ---------- */
+const selected = new Set();
+function drawExplorer() {
+  $("selChips").innerHTML = failing.map((m, i) =>
+    `<button type="button" class="chip${selected.has(i) ? " on" : ""}" data-i="${i}" data-tip="${m.id}" aria-pressed="${selected.has(i)}">${label(m)} · group ${groupOf[i].name}</button>`).join("");
+  $("selChips").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const i = +b.dataset.i; selected.has(i) ? selected.delete(i) : selected.add(i); drawExplorer();
+  }));
+  bindTips($("selChips"), (id) => mutantTipHtml(ctrlById.get(+id)));
+  if (!selected.size) { $("selAnswer").innerHTML = qa([["Selection", "Select one or more mutants."]]); $("selTable").innerHTML = ""; return; }
+  const all = [], any = [], exact = [];
+  for (const s of failingScenarios) {
+    const set = scenFails.get(s);
+    let hits = 0; for (const i of set) if (selected.has(i)) hits++;
+    if (hits > 0) any.push(s);
+    if (hits === selected.size) { all.push(s); if (set.length === selected.size) exact.push(s); }
+  }
+  const sel = [...selected].sort((a, b) => a - b);
+  $("selAnswer").innerHTML = qa([
+    [`In how many scenarios do all of ${mutantList(sel)} fail?`, `<b>${plural(all.length, "scenario")}</b> (intersection).`],
+    ["In how many does at least one of them fail?", `${plural(any.length, "scenario")} (union).`],
+    ["In how many do exactly these fail, and no other failing mutant?", plural(exact.length, "scenario") + "."],
+  ]);
+  let t = `<h3>Scenarios in which all selected mutants fail${all.length > 300 ? " (first 300)" : ""}</h3><div class="scroll"><table><tr><th>Scenario</th><th class="num">Failing mutants</th><th>All failing mutants in this scenario (selected ones highlighted)</th></tr>`;
+  for (const s of all.slice(0, 300))
+    t += `<tr><td>${s}<br><code class="note">${esc(scenarioName.get(s) ?? "")}</code></td><td class="num">${scenFails.get(s).length}</td>` +
+      `<td><div class="chips">${scenFails.get(s).map((i) => `<span class="chip${selected.has(i) ? " on" : ""}">${label(failing[i])}</span>`).join("")}</div></td></tr>`;
+  $("selTable").innerHTML = t + "</table></div>";
+}
+$("selClear").addEventListener("click", () => { selected.clear(); drawExplorer(); });
+$("selAll").addEventListener("click", () => { failing.forEach((_, i) => selected.add(i)); drawExplorer(); });
+
+/* ---------- scenario table ---------- */
+function drawScenarioTable() {
+  let t = `<table><tr><th class="num">Id</th><th>Scenario</th><th class="num">Failing mutants</th><th class="num">Of all failing</th><th>Mutants that fail</th></tr>`;
+  for (const s of failingScenarios.slice(0, 1000)) {
+    const set = scenFails.get(s);
+    t += `<tr><td class="num">${s}</td><td><code>${esc(scenarioName.get(s) ?? "")}</code></td><td class="num">${set.length}</td>` +
+      `<td class="num">${pct(set.length / F)}</td><td>${mutantList(set)}</td></tr>`;
+  }
+  $("scenarioTable").innerHTML = t + "</table>";
+}
+
+/* ---------- render ---------- */
+$("target").addEventListener("input", drawMutantSection);
+$("alpha").addEventListener("input", drawMutantSection);
+$("showAll").addEventListener("change", drawMutantTable);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => F && drawHeatmap());
+
+drawMutantSection();
+drawOperatorTable();
+drawScenarioSection();
+drawOverlapSection();
+drawExplorer();
+drawScenarioTable();
+</script>
+</body>
+</html>

@@ -136,6 +136,18 @@ val runThresholdSweep by
       jvmArgs = listOf("-Xmx16g")
     }
 
+val exportMutantFailures by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Downloads the accident rows of scenario_mutant_outcomes for postEvaluation/mutant_failures/index.html. Args: --outputDir=, --mutantSourceDir=, --autopilotSource=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunMutantFailureExportKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 val createChunkJobs by
     tasks.registering(JavaExec::class) {
       group = "application"

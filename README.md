@@ -107,3 +107,25 @@ Check the size of the database:
 ```bash
 docker exec stars_db du -sh /var/lib/postgresql/data
 ```
+
+## 6) Results
+
+Download the accident (G0) outcomes once the evaluation has finished. The task runs on any machine that reaches
+the database; it connects to PgBouncer on ls14-sting1 by default, and the `DB_HOST`, `DB_PORT`, `DB_NAME`,
+`DB_USER` and `DB_PASSWORD` environment variables override that:
+
+```bash
+./gradlew --no-daemon exportMutantFailures
+```
+
+It keeps only the rows of `scenario_mutant_outcomes` that have an accident, plus the row count per controller,
+and writes `accidents.csv`, `controllers.csv`, `scenarios.csv`, `data.json` and `data.js` to
+`postEvaluation/mutant_failures/` (options: `--outputDir`, `--mutantSourceDir`, `--autopilotSource`).
+`controllers.csv` also holds each mutant's operator and its change as a diff against `Autopilot.kt`
+(`code_before`, `code_after`).
+
+Open `postEvaluation/mutant_failures/index.html` in a browser; it reads `data.js` and needs no server. It shows
+how many mutants fail and how often, what each mutant changed (as a diff), how many of the failing mutants fail
+in each failing scenario, which mutants fail together, and the smallest test suite that makes every failing
+mutant fail. A mutant counts as failing in a scenario only where the baseline has no accident in that scenario
+(D9 in `docs/test-bed-plan.md`). Only `index.html` is checked in.
