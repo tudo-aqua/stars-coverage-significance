@@ -175,6 +175,18 @@ val exportStartScenarioFeatures by
       workingDir = rootProject.projectDir
     }
 
+val runStartScenarioDraws by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Draw experiments (random, greedy, grouped) on the leaves of scenario_tree_runs, written to postEvaluation/start_scenario_draws/. Args: --treeRuns=, --strategies=, --repetitions=, --seed=, --suiteSizes=, --threads=, --outputDir=, --accidentsCsv=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunStartScenarioDrawsKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 // ---------------------------------------------------------------------------------------------
 // Not part of the current pipeline. Uncomment a task to use it again.
 //

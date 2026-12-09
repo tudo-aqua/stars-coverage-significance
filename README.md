@@ -162,3 +162,27 @@ The settings are in `scripts/start_scenario_trees/config.full.json`. Override th
 Without `--uri` nothing is written to the database. Each run also writes `tree.txt`, `tree.dot`,
 `leaf_stats.csv`, `mutants.csv`, `model.txt`, `config.json` and `run.log` to
 `postEvaluation/start_scenario_trees/run_<id>/`.
+
+## 8) Draw experiments
+
+Compare random drawing, greedy drawing and drawing by tree leaf (`docs/test-bed-plan.md`, steps D and E).
+It needs the tree runs of section 7 and `accidents.csv` of section 6:
+
+```bash
+./gradlew --no-daemon runStartScenarioDraws
+```
+
+Options:
+- `--treeRuns=2,3` (default: every run of `scenario_tree_runs`)
+- `--strategies=random,greedy,grouped_equal,grouped_weighted`
+- `--repetitions` (default 100) and `--seed` (default 0)
+- `--suiteSizes` (default 1 to 2000, as in the tick-level pipeline)
+- `--threads` (default: all processors)
+- `--outputDir` and `--accidentsCsv`
+
+The repetitions run in parallel, and the results do not depend on the thread count. Per tree run,
+`postEvaluation/start_scenario_draws/run_<id>/` holds:
+- `time_to_kill.csv`
+- `time_to_kill_summary.csv`, with the expectation of random drawing
+- `suite_size_curves.csv` and `suite_size_summary.csv`
+- `config.json`

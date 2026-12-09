@@ -242,6 +242,32 @@ K killing scenarios, within sampling error.
 Outputs per run: CSV of time to kill per (strategy, repetition, mutant) and CSV of the suite-size
 curves, under `postEvaluation/start_scenario_draws/run_<id>/`.
 
+Status (2026-12-09): implemented in `postEvaluation/startScenarioDraws/` (`./gradlew runStartScenarioDraws`)
+for the tree groupings; the TSC groupings wait for the TSC classes of step B.
+- **Inputs.** Pool, classes, and training and scoring mutants come from `scenario_tree_runs`,
+  `scenario_leaf_assignments` and `scenario_tree_run_mutants`. The kills come from `accidents.csv`, the
+  file the trees were learned from. A full scan of `scenario_mutant_outcomes` is avoided, because
+  `accident_any` has no index. The pool size and the killed training pairs are checked against the tree
+  run.
+- **Exact, without the full order.** The full draw order is never built; only the positions of the
+  scenarios that kill some mutant are computed:
+  - Random draws those positions as distinct uniform positions.
+  - Grouped-equal draws each scenario's rank in its class, which fixes its round, plus the position of
+    its class among the classes still active in that round.
+  - Grouped-weighted simulates the class sequence until every scoring mutant is killed.
+  - Greedy is a lazy greedy over the scenarios that kill a training mutant, followed by the rest in id
+    order.
+
+  Unit tests compare each randomized strategy against a literal implementation that builds the full order.
+- **Grouped-weighted after the positive classes run empty.** "Continue with the remaining classes
+  uniformly" is implemented as equal weight per remaining class (not per scenario).
+- **Parallel and reproducible.** Every (tree run, strategy, repetition) is a task on a thread pool
+  (`--threads`). Its seed depends only on (`--seed`, strategy, repetition), so results do not depend on
+  the thread count, and random drawing is identical across tree runs of the same pool.
+- **Outputs.** Besides the two CSVs, each run gets `suite_size_summary.csv`, `time_to_kill_summary.csv`
+  (with the expectation (N + 1) / (K + 1)) and `config.json`. The acceptance check of the random strategy
+  is logged as the largest |z| over the scoring mutants.
+
 ## 5. Experiment conditions
 
 | Condition | Training data | Scoring mutants | Status |
