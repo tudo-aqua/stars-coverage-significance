@@ -62,7 +62,9 @@ python3 scripts/threshold_sweep.py
 This run used the Python version of the sweep (and the SQL script for the table). Both were later
 ported to Kotlin with the same logic: `./gradlew buildScenarioMutantOutcomes --args="--scope=all"`
 and `./gradlew runThresholdSweep`. The Kotlin sweep reads the table directly instead of a Parquet
-cache.
+cache. The evaluation worker now writes `scenario_mutant_outcomes` itself, so the
+`buildScenarioMutantOutcomes` task is commented out in `build.gradle.kts`; uncomment it only to
+rebuild the table from old tick data.
 
 - **Baseline:** no accidents. Its smallest front and rear TTC over all runs is 6.5 s, the value at
   tick 0 (the start gap is about 55 m in every scenario). So the baseline violates no TTC threshold

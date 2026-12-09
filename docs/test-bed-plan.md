@@ -121,7 +121,7 @@ steps do not touch the tick table again.
      re-evaluating the same pair overwrites the row rather than merging into it) and
      `lc_window_ticks`. The earlier batch-rebuild-from-ticks path (`ScenarioMutantOutcomes.kt`,
      `./gradlew buildScenarioMutantOutcomes`) has moved to `tickEvaluation` for historical/reference
-     use against relocated old tick data only.
+     use against relocated old tick data only; its Gradle task is commented out in `build.gradle.kts`.
 2. Kill matrices, one per oracle, computed in Python from that table with thresholds as parameters:
    - Oracle TTC: `front_ttc < ttc_front OR rear_ttc[_after_lc] < ttc_rear` (P6); oracle TG likewise
      with `tg_front` and `tg_rear`.
