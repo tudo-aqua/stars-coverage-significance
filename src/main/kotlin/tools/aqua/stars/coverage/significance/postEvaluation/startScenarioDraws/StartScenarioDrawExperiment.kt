@@ -36,8 +36,6 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioLeafAssignmentsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunMutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunsTable
-import tools.aqua.stars.coverage.significance.tickEvaluation.NEXT_TICK_SUITE_SIZES
-import tools.aqua.stars.coverage.significance.tickEvaluation.REPETITIONS
 
 /**
  * Settings of [StartScenarioDrawExperiment].
@@ -56,9 +54,9 @@ import tools.aqua.stars.coverage.significance.tickEvaluation.REPETITIONS
 data class DrawSettings(
     val treeRunIds: List<Int>? = null,
     val strategies: List<DrawStrategy> = DrawStrategy.entries,
-    val repetitions: Int = REPETITIONS,
+    val repetitions: Int = StartScenarioDrawExperiment.DEFAULT_REPETITIONS,
     val seed: Long = 0L,
-    val suiteSizes: List<Int> = NEXT_TICK_SUITE_SIZES,
+    val suiteSizes: List<Int> = StartScenarioDrawExperiment.DEFAULT_SUITE_SIZES,
     val threads: Int = Runtime.getRuntime().availableProcessors(),
     val outputDir: String = StartScenarioDrawExperiment.DEFAULT_OUTPUT_DIR,
     val accidentsCsv: String = StartScenarioDrawExperiment.DEFAULT_ACCIDENTS_CSV,
@@ -135,6 +133,13 @@ object StartScenarioDrawExperiment {
 
   /** Default kill data. */
   const val DEFAULT_ACCIDENTS_CSV: String = "postEvaluation/mutant_failures/accidents.csv"
+
+  /** Default repetitions of every randomized strategy (D10). */
+  const val DEFAULT_REPETITIONS: Int = 100
+
+  /** Default suite sizes at which the curves are read (D10). */
+  val DEFAULT_SUITE_SIZES: List<Int> =
+      listOf(1, 5, 10, 20, 30, 50, 80, 100, 200, 300, 500, 800, 1000, 2000)
 
   private const val PAGE_SIZE = 100_000
   private const val ROLE_BASELINE = "baseline"

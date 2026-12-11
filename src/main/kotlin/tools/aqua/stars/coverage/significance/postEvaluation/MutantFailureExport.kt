@@ -26,10 +26,10 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
+import tools.aqua.stars.coverage.significance.AI_PILOT_CLASS_NAME
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
-import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.ScenarioMutantOutcomes
 import tools.aqua.stars.sumo.mutants.AutopilotMutants
 
 /**
@@ -277,7 +277,7 @@ object MutantFailureExport {
               val role =
                   when {
                     number == -1 -> ROLE_BASELINE
-                    className == ScenarioMutantOutcomes.AI_PILOT_CLASS_NAME -> ROLE_AI_PILOT
+                    className == AI_PILOT_CLASS_NAME -> ROLE_AI_PILOT
                     else -> ROLE_MUTANT
                   }
               val mutation =

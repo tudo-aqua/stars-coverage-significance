@@ -53,3 +53,5 @@ const val BUFFER_SIZE = ((BUFFER_SIZE_IN_SECONDS * 1000) / TAKE_ONLY_TICKS_AT_X_
 const val POST_EVALUATION_BASE_DIR = "postEvaluation"
 /** Base directory for highway traffic analysis data. */
 const val HIGHWAY_TRAFFIC_ANALYSIS_BASE_DIR = "highwayTrafficAnalysis"
+/** Class name of the outside-check controller, which is not a mutant of the autopilot. */
+const val AI_PILOT_CLASS_NAME = "AiPilot"

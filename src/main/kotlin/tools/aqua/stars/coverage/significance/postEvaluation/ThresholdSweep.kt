@@ -22,10 +22,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.Column
 import org.jetbrains.exposed.sql.transactions.transaction
+import tools.aqua.stars.coverage.significance.AI_PILOT_CLASS_NAME
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
-import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.ScenarioMutantOutcomes
 
 /**
  * One `min*` column of [ScenarioMutantOutcomesTable] used as an oracle input.
@@ -347,7 +347,7 @@ object ThresholdSweep {
     val baselineId = controllers.single { it.second == -1 }.first
     val mutantRow =
         controllers
-            .filter { it.second != -1 && it.third != ScenarioMutantOutcomes.AI_PILOT_CLASS_NAME }
+            .filter { it.second != -1 && it.third != AI_PILOT_CLASS_NAME }
             .map { it.first }
             .sorted()
             .withIndex()

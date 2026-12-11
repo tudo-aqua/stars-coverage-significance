@@ -15,8 +15,8 @@ Find out whether drawing **starting scenarios** by learned or hand-built classes
 faster than drawing them at random. The end product is a reproducible test bed: a list of starting
 scenario IDs plus the classifier that groups them, which can be run against new autopilot versions.
 
-The earlier attempt (`scripts/decision_tree_g0.py`, `DrawTicksWithDecisionTreeGroupingPostEvaluation`)
-learned on ticks and drew ticks. A drawn tick cannot be re-run: replaying SUMO from a mid-run state
+The earlier attempt (`scripts/decision_tree_g0.py`, `DrawTicksWithDecisionTreeGroupingPostEvaluation`,
+now only on the branch `tick-evaluation`) learned on ticks and drew ticks. A drawn tick cannot be re-run: replaying SUMO from a mid-run state
 does not reproduce the original run. Starting scenarios can be re-run, because the state at tick 0
 is identical for every controller (see `NOTES.md`). Everything below therefore works on starting
 scenarios.
@@ -25,7 +25,7 @@ scenarios.
 
 | Item | Where | Notes |
 | --- | --- | --- |
-| Tick table | `metric_failed_monitors` (relocated to `tickEvaluation/db/tables/MetricFailedMonitorsTable.kt`, no longer written by the live pipeline) | One row per run and tick; ticks every 100 ms, at most 41 per run (0.0 s to 4.0 s); a run stops at the first collision |
+| Tick table | `metric_failed_monitors` (dropped; its code is on the branch `tick-evaluation`) | One row per run and tick; ticks every 100 ms, at most 41 per run (0.0 s to 4.0 s); a run stops at the first collision |
 | Keys | `scenario_config_id`, `mutant_id`, `run_id`, `tick` | 196,608 starting scenarios |
 | Accident flag | `monitor_g0_Accidents_failed`, `next_tick_monitor_g0_Accidents_failed` | The other six monitors are **not** used (see decisions) |
 | Own-lane front and rear | `surrounding_front_ttc_s`, `surrounding_front_tg_s`, `surrounding_rear_ttc_s`, `surrounding_rear_tg_s` | TTC is NULL when not closing; treat NULL as +infinity |
@@ -34,9 +34,9 @@ scenarios.
 | Project TSC class | `current_tsc_instance_id` | Read it on tick-0 rows |
 | Baseline (unmutated autopilot) | `mutants.mutant_number = -1`, `class_name = 'Autopilot'` | Seeded by `MutantGenerator.seedBaseline()` |
 | Mutation operator per mutant | Comment `AUTO GENERATED COMMENT Mutation Operator: <name>` in each `sumo/mutants/AutopilotMutantN.kt` | 144 ArithmeticReplacement, 19 UnaryRemoval, 11 LogicalReplacement (174 mutants in the registry) |
-| Accident per pair, not baseline-relative | Materialized view `mutant_scenario_g0_violations` (`DbBootstrap.kt`) | Template for step A |
-| Suite sizes, repetitions | `NEXT_TICK_SUITE_SIZES`, `REPETITIONS = 100` in `PostEvaluation.kt` | Reuse the same values |
-| Old tick-level pipeline | `scripts/decision_tree_g0.py`, `scripts/decision_tree_pipeline.sh`, `DrawTicksWithDecisionTreeGroupingPostEvaluation.kt` | Keep it; write the new pipeline alongside, do not modify the old one |
+| Accident per pair, not baseline-relative | Materialized view `mutant_scenario_g0_violations` (dropped; branch `tick-evaluation`) | Template for step A |
+| Suite sizes, repetitions | `DEFAULT_SUITE_SIZES`, `DEFAULT_REPETITIONS = 100` in `StartScenarioDrawExperiment.kt` | The values of the tick-level pipeline |
+| Old tick-level pipeline | Branch `tick-evaluation`: `scripts/tick_evaluation/`, the `tickEvaluation` package | Kept there unchanged; not part of this branch |
 
 ## 3. Decisions
 
@@ -120,8 +120,7 @@ steps do not touch the tick table again.
      anymore. It also stores `n_lane_changes` (for A.2a), `n_runs` (always 1: a later evaluation run
      re-evaluating the same pair overwrites the row rather than merging into it) and
      `lc_window_ticks`. The earlier batch-rebuild-from-ticks path (`ScenarioMutantOutcomes.kt`,
-     `./gradlew buildScenarioMutantOutcomes`) has moved to `tickEvaluation` for historical/reference
-     use against relocated old tick data only; its Gradle task is commented out in `build.gradle.kts`.
+     `./gradlew buildScenarioMutantOutcomes`) is only on the branch `tick-evaluation`.
 2. Kill matrices, one per oracle, computed in Python from that table with thresholds as parameters:
    - Oracle TTC: `front_ttc < ttc_front OR rear_ttc[_after_lc] < ttc_rear` (P6); oracle TG likewise
      with `tg_front` and `tg_rear`.
@@ -302,7 +301,7 @@ run replaces this estimate with measured times.
 - Keep thresholds, leaf bounds, shares, seeds and the rear-vehicle mode in a config file; write the
   config and the git commit into every run's metadata.
 - Log wall-clock time per stage in every run; the supervisor asked how many runs fit into 24 hours.
-- Leave the old tick-level pipeline untouched.
+- Leave the old tick-level pipeline (branch `tick-evaluation`) untouched.
 
 ## 7. Later: highway traffic (not now)
 

@@ -2,7 +2,7 @@
 Printing, DOT export and log capture for the single-tree LightGBM models of
 learn_start_scenario_trees.py.
 
-Adapted from scripts/tick_evaluation/decision_tree_g0.py (left unchanged there): the leaves are
+Adapted from scripts/tick_evaluation/decision_tree_g0.py on the branch tick-evaluation: the leaves are
 labelled with starting-scenario and killed-pair counts instead of tick counts.
 """
 

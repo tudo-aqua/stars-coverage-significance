@@ -21,7 +21,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
-import tools.aqua.stars.coverage.significance.tickEvaluation.longtailDistribution
+import tools.aqua.stars.coverage.significance.db.db
+import tools.aqua.stars.coverage.significance.db.repositories.HighwayTrafficLongTailRepository
 
 /** Statistical analysis of the highway traffic. */
 object HighwayTrafficAnalysis {
@@ -37,6 +38,9 @@ object HighwayTrafficAnalysis {
         )
     Files.createDirectories(csvPath.parent)
 
+    val longtailDistribution = db {
+      HighwayTrafficLongTailRepository.getAll().sortedByDescending { it.longTailValue }
+    }
     csvPath.writeText(
         longtailDistribution.joinToString(
             prefix = "Scenario, Frequency in longtail\n", separator = "\n") {

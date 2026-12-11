@@ -28,7 +28,6 @@ import tools.aqua.stars.coverage.significance.db.DbBootstrap
 import tools.aqua.stars.coverage.significance.db.repositories.MutantsRepository
 import tools.aqua.stars.coverage.significance.db.repositories.ScenarioStartingConfigurationRepository
 import tools.aqua.stars.coverage.significance.hooks.MaxSecondsEvaluationHook
-import tools.aqua.stars.coverage.significance.tickEvaluation.metrics.FailedMonitorsMetric
 import tools.aqua.stars.coverage.significance.tsc.tsc
 import tools.aqua.stars.coverage.significance.utils.TSCTikzRenderer
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TickDifferenceMilliseconds
@@ -66,17 +65,6 @@ fun main() {
           //          2,
           //          3,
       )
-  //
-  //  val scenarioIds = db {
-  //    MetricFailedMonitorsRepository.getAll()
-  //        .orderBy(MetricFailedMonitorsTable.monitorG0Failed, SortOrder.DESC)
-  //        .orderBy(MetricFailedMonitorsTable.startingScenarioConfiguration, SortOrder.ASC)
-  //        .limit(100)
-  //        .map { it[MetricFailedMonitorsTable.startingScenarioConfiguration].value }
-  //        .distinct()
-  //        .toMutableList()
-  //  }
-  //  scenarioIds += 1 // replace with actual scenario ID from DB
 
   val scenarioIds = setOf(145901) // replace with actual scenario ID from DB
 
@@ -155,13 +143,7 @@ fun main() {
       TotalTickDifferenceMetric<
           Vehicle, TimeStep, TickUnitMilliseconds, TickDifferenceMilliseconds>()
 
-  //  val failedMonitorsMetric =
-  //      FailedMonitorsPerTickMetric(
-  //          writeToDb = false, writeVehicleStateImages = true, writeVehicleStateVideo = true)
-
-  val failedMonitorsMetric = FailedMonitorsMetric(writeToDb = false)
-
-  eval.registerMetricProviders(failedMonitorsMetric, totalTickDifferenceMetric)
+  eval.registerMetricProviders(totalTickDifferenceMetric)
 
   eval.runEvaluation(tickSequences.asSequence())
 }

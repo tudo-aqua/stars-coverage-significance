@@ -10,11 +10,10 @@ generation, the Autopilot or mutant generation.
 - Items marked "Decided" there are fixed. Items marked "Proposed" or "Still open" are not: implement
 them as configurable parameters with the listed default, and do not settle them in code comments
 or commit messages.
-- The old tick-level pipeline (`scripts/tick_evaluation/decision_tree_g0.py`,
-`tickEvaluation/postEvaluation/DrawTicksWithDecisionTreeGroupingPostEvaluation.kt`, and everything else
-built on the retired `metric_failed_monitors` table) has been relocated to the `tickEvaluation` Kotlin
-package / `scripts/tick_evaluation/` folder for reference, unchanged in logic. The live evaluation
-worker no longer writes per-tick rows anywhere: it writes one outcome row per (scenario, mutant)
-directly to `scenario_mutant_outcomes` via `ScenarioMutantOutcomeMetric`.
+- The old tick-level pipeline (the `tickEvaluation` Kotlin package, `scripts/tick_evaluation/`, the
+replay workers and everything else built on the retired `metric_failed_monitors` table) lives only on
+the branch `tick-evaluation`, for reference. Its tables have been dropped from the database. The live
+evaluation worker writes one outcome row per (scenario, mutant) directly to
+`scenario_mutant_outcomes` via `ScenarioMutantOutcomeMetric`.
 - `NOTES.md` documents simulation determinism and the identical tick-0 state across controllers.
 - Every coding task should be done in Kotlin. Before finishing the task, build the project and execute "spotlessApply"
