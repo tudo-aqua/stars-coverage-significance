@@ -26,8 +26,6 @@ import org.eclipse.sumo.libsumo.StringVector
 import org.eclipse.sumo.libsumo.Vehicle as SumoVehicle
 import org.eclipse.sumo.libsumo.VehicleType as SumoVehicleType
 import tools.aqua.stars.coverage.significance.EXPERIMENT_DIR
-import tools.aqua.stars.coverage.significance.FCD_DIR
-import tools.aqua.stars.coverage.significance.FCD_REPLAY_FILE_NAME
 import tools.aqua.stars.coverage.significance.NETWORK_FILE_NAME
 import tools.aqua.stars.coverage.significance.TAKE_ONLY_TICKS_AT_X_MILLIS
 import tools.aqua.stars.coverage.significance.db.dataclasses.ScenarioStartingConfigurationEntry
@@ -55,19 +53,13 @@ import tools.aqua.stars.sumo.mutants.AutopilotMutants
  * @property baseDir Path to SUMO network files.
  * @property netFileName Name of SUMO network file.
  * @property vTypeAdditionalFile Name of SUMO additional file containing vehicle types.
- * @property insertionChecks SUMO insertion checks mode.
- * @property routeSteps Number of route steps per tick.
  * @property stepLength Step length in meters.
- * @property vehicleIdPrefix Prefix for vehicle ids.
  */
 class LibsumoDynamicDataCollector(
     val baseDir: Path = Path(EXPERIMENT_DIR),
     val netFileName: String = NETWORK_FILE_NAME,
     val vTypeAdditionalFile: String = "vTypes.add.xml",
-    val insertionChecks: String = "none",
-    val routeSteps: Int = 0,
     val stepLength: Double = 0.1,
-    val vehicleIdPrefix: String = "veh",
 ) {
   private val netFilePath: Path = baseDir.resolve(netFileName)
   private val vTypesFile: Path = baseDir.resolve(vTypeAdditionalFile)
@@ -136,10 +128,7 @@ class LibsumoDynamicDataCollector(
    * @param maxLengthOfScenarioInSeconds If not null, only take ticks until this number of seconds
    *   into the scenario (e.g. if 10, only take ticks until 10 seconds into the scenario) *and* stop
    *   simulating there, instead of running until every vehicle has left the road. `null` keeps the
-   *   full-length run (used by the manual-testing and FCD-replay entry points).
-   * @param writeFCDReplayFile Whether to additionally write an FCD (floating car data) trace of
-   *   this run to `$FCD_DIR/$FCD_REPLAY_FILE_NAME`, for visual playback in `sumo-gui` via
-   *   `sumoData/fcdReplay/fcdReplay.py` — see `manualTesting/Main.kt`.
+   *   full-length run.
    * @param mutantNumber The mutant number of [mutantId] (`mutants.mutant_number`), if the caller
    *   already knows it, for example the evaluation worker, which runs one mutant per chunk; `null`
    *   looks it up in the database.
@@ -152,13 +141,12 @@ class LibsumoDynamicDataCollector(
       onlyFirstTick: Boolean = false,
       takeOnlyTicksAtXMillis: Long? = TAKE_ONLY_TICKS_AT_X_MILLIS.toLong(),
       maxLengthOfScenarioInSeconds: Double? = null,
-      writeFCDReplayFile: Boolean = false,
       mutantNumber: Int? = null,
   ): List<TimeStep> {
     lastControllerError = null
 
     val routeId = "r_${scenario.id}"
-    reloadSimulationWithRoute(routeId, writeFCDReplayFile)
+    reloadSimulationWithRoute(routeId)
 
     // Spawn vehicles from placements
     val placementSpecs = placementSpecsOf(scenario)
@@ -258,17 +246,12 @@ class LibsumoDynamicDataCollector(
     return resultList
   }
 
-  /**
-   * Reloads a fresh simulation from the network/vType files and adds a single [routeId].
-   *
-   * @param writeFCDReplayFile Whether to additionally enable FCD (floating car data) trace output
-   *   to `$FCD_DIR/$FCD_REPLAY_FILE_NAME` — see [runGeneratedScenario]'s matching parameter.
-   */
-  internal fun reloadSimulationWithRoute(routeId: String, writeFCDReplayFile: Boolean = false) {
+  /** Reloads a fresh simulation from the network/vType files and adds a single [routeId]. */
+  internal fun reloadSimulationWithRoute(routeId: String) {
     Simulation.preloadLibraries()
 
     val baseArgs =
-        mutableListOf(
+        listOf(
             "--net-file",
             netFilePath.toAbsolutePath().toString(),
             "--additional-files",
@@ -284,12 +267,6 @@ class LibsumoDynamicDataCollector(
             "--no-warnings",
             "--collision.action",
             "warn")
-    if (writeFCDReplayFile) {
-      baseArgs.add("--fcd-output")
-      baseArgs.add(Path(FCD_DIR).toAbsolutePath().toString().plus("/$FCD_REPLAY_FILE_NAME"))
-      baseArgs.add("--fcd-output.attributes")
-      baseArgs.add("x,y,z,speed,acceleration")
-    }
 
     Simulation.load(StringVector(baseArgs.toTypedArray()))
 

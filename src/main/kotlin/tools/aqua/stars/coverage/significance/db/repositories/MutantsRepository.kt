@@ -93,17 +93,6 @@ object MutantsRepository {
   }
 
   /**
-   * Retrieves all mutants in ascending order of mutantKey.
-   *
-   * @return List of all MutantEntry.
-   */
-  fun listAll(): List<MutantEntry> = transaction {
-    MutantsTable.selectAll().orderBy(MutantsTable.mutantNumber to SortOrder.ASC).map {
-      it.toEntry()
-    }
-  }
-
-  /**
    * Retrieves all mutant IDs in ascending order of mutantKey.
    *
    * @return List of all mutant IDs.

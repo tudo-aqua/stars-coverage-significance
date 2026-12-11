@@ -115,7 +115,7 @@ enumerated.
   | 130 | `SPEEDY` | `car_speedy` | careless |
 
   `car_calm`, `car_normal` and `car_speedy` take the following-distance and lane-changing values of the same-named
-  types in `sumoData/highwayTraffic/vTypesHighway.add.xml`. `car_sporty` lies halfway between normal and speedy.
+  types in the former `sumoData/highwayTraffic/vTypesHighway.add.xml` (removed, see git history). `car_sporty` lies halfway between normal and speedy.
   The speed factor is 1 with no spread, so no hidden random factor enters the start state.
 - **Maximum speed.** Each vehicle's own maximum speed is its start speed + 10 km/h, the same relation as in the old
   types.

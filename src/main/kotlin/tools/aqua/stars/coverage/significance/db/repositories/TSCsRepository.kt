@@ -21,11 +21,9 @@ import org.jetbrains.exposed.exceptions.ExposedSQLException
 import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.insertAndGetId
-import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.dataclasses.TSCEntry
-import tools.aqua.stars.coverage.significance.db.db
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.createdAt
 import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.possibleTSCInstancesCount
@@ -34,25 +32,6 @@ import tools.aqua.stars.coverage.significance.db.tables.TSCsTable.tscJson
 @Suppress("StringLiteralDuplication")
 /** Repository for [TSCEntry]s. */
 object TSCsRepository {
-
-  /**
-   * Upsert by unique hash. If an entry with the same hash exists, returns the existing row. If it
-   * does not exist, inserts and returns the new row.
-   *
-   * @param entry Entry to upsert.
-   * @return Upserted entry.
-   */
-  fun upsert(entry: TSCEntry): TSCEntry = transaction {
-    val existing = getByJson(entry.tscJson)
-    if (existing != null) return@transaction existing
-
-    try {
-      insert(entry)
-    } catch (e: ExposedSQLException) {
-      // Likely unique hash violation due to concurrent insert
-      getByJson(entry.tscJson) ?: throw e
-    }
-  }
 
   /**
    * Upsert by unique hash. If an entry with the same hash exists, returns the existing id. If it
@@ -71,31 +50,6 @@ object TSCsRepository {
       // Likely unique hash violation due to concurrent insert
       getByJson(entry.tscJson)?.id ?: throw e
     }
-  }
-
-  /**
-   * Inserts a new [TSCEntry] into the database if it does not exist.
-   *
-   * @param entry Entry to insert.
-   * @return The ID of the inserted entry.
-   */
-  fun insertIfMissingAndReturnId(entry: TSCEntry): Int = db {
-    require(entry.id == null) { "insert() expects entry.id == null." }
-
-    TSCsTable.insertIgnore { row ->
-      row[TSCsTable.tscJson] = entry.tscJson
-      row[TSCsTable.createdAt] = entry.createdAt
-      row[TSCsTable.possibleTSCInstancesCount] = entry.possibleTSCInstancesCount
-    }
-
-    TSCsTable.select(TSCsTable.id)
-        .where {
-          (tscJson eq entry.tscJson) and
-              (possibleTSCInstancesCount eq entry.possibleTSCInstancesCount)
-        }
-        .limit(1)
-        .single()[TSCsTable.id]
-        .value
   }
 
   /**

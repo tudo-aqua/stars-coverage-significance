@@ -12,7 +12,7 @@
   },
   "ignore": {
     "ignore_files": [
-      "^(HighwayLane|Mutant|Mutant200kmh|MutantManeuver|VehicleActuator|SafetyCheckCounters)\\.kt$"
+      "^(HighwayLane|Mutant|MutantManeuver|VehicleActuator|SafetyCheckCounters)\\.kt$"
     ],
     "ignore_directories": ["mutants"]
   },

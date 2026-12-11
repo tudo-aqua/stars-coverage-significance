@@ -45,16 +45,6 @@ object CliArgs {
   fun requireInt(args: Array<String>, name: String): Int = requireString(args, name).toInt()
 
   /**
-   * Requires a Long argument from the command-line arguments.
-   *
-   * @param args Array of command-line arguments.
-   * @param name Name of the argument to retrieve.
-   * @return The value of the required Long argument.
-   * @throws IllegalArgumentException if the argument is not found or is not a valid Long
-   */
-  fun requireLong(args: Array<String>, name: String): Long = requireString(args, name).toLong()
-
-  /**
    * Parses an optional Int argument from the command-line arguments.
    *
    * @param args Array of command-line arguments.
@@ -77,21 +67,6 @@ object CliArgs {
   fun optionalDouble(args: Array<String>, name: String): Double? {
     val prefix = "--$name="
     return args.firstOrNull { it.startsWith(prefix) }?.substringAfter(prefix)?.toDoubleOrNull()
-  }
-
-  /**
-   * Parses an optional comma-separated list of Double arguments from the command-line arguments.
-   *
-   * @param args Array of command-line arguments.
-   * @param name Name of the argument to parse.
-   * @return The parsed Double values, or `null` if the argument is not found.
-   * @throws NumberFormatException if the argument is present but any comma-separated part isn't a
-   *   valid Double.
-   */
-  fun optionalDoubleList(args: Array<String>, name: String): List<Double>? {
-    val prefix = "--$name="
-    val raw = args.firstOrNull { it.startsWith(prefix) }?.substringAfter(prefix) ?: return null
-    return raw.split(",").map { it.trim().toDouble() }
   }
 
   /**

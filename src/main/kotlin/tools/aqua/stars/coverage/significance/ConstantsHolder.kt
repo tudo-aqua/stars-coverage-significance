@@ -21,18 +21,10 @@ package tools.aqua.stars.coverage.significance
 const val BASE_DIR = "sumoData"
 /** Directory paths for grid traffic scenarios. */
 const val EXPERIMENT_DIR = "$BASE_DIR/experiment"
-/** Directory path for highway traffic scenarios. */
-const val HIGHWAY_TRAFFIC_EXPERIMENT_DIR = "$BASE_DIR/highwayTraffic"
-/** Directory path for FCD replay files. */
-const val FCD_DIR = "$BASE_DIR/fcdReplay"
 /** Name of the network file. */
 const val NETWORK_FILE_NAME = "gridHighway.net.xml"
-/** Name of the FCD replay file. */
-const val FCD_REPLAY_FILE_NAME = "fcdReplay.fcd.xml"
 /** Number of parallel threads to use for experiment runs. */
 val parallelism = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-/** Number of scenarios to generate and evaluate in the main function. */
-const val NUMBER_OF_SCENARIOS = 100
 /** Seed for scenario generation and evaluation. Keep this constant to get reproducible results. */
 const val SEED = 1
 /** Size of the buffer (in seconds) to use when importing tick sequences. */
@@ -49,9 +41,5 @@ const val MAX_SPEED_ABOVE_START_SPEED_KMH = 10
 const val MAX_LENGTH_OF_SCENARIO_IN_SECONDS = 4.2
 /** Size of the buffer (in number of ticks) to use when importing tick sequences. */
 const val BUFFER_SIZE = ((BUFFER_SIZE_IN_SECONDS * 1000) / TAKE_ONLY_TICKS_AT_X_MILLIS).toInt()
-/** Base directory for post-evaluation data. */
-const val POST_EVALUATION_BASE_DIR = "postEvaluation"
-/** Base directory for highway traffic analysis data. */
-const val HIGHWAY_TRAFFIC_ANALYSIS_BASE_DIR = "highwayTrafficAnalysis"
 /** Class name of the outside-check controller, which is not a mutant of the autopilot. */
 const val AI_PILOT_CLASS_NAME = "AiPilot"

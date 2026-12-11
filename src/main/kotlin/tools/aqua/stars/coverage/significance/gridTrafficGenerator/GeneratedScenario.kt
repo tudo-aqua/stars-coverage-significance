@@ -17,14 +17,9 @@
 
 package tools.aqua.stars.coverage.significance.gridTrafficGenerator
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.Locale
 import tools.aqua.stars.coverage.significance.db.dataclasses.ScenarioCell
 import tools.aqua.stars.coverage.significance.db.dataclasses.ScenarioStartingConfigurationEntry
 import tools.aqua.stars.coverage.significance.utils.getVehicleId
-import tools.aqua.stars.coverage.significance.utils.indexedByKey
 
 @SuppressWarnings("StringLiteralDuplication")
 /** Index for the top row. */
@@ -154,96 +149,6 @@ data class GeneratedScenario(
                 } ?: ScenarioCell.EMPTY
               },
       )
-
-  /**
-   * Builds a SUMO *.rou.xml for this scenario.
-   *
-   * This file references vTypes via vehicleType="<id>" and does NOT define vTypes itself. Load
-   * vTypes once via --additional-files (recommended) or by listing a types file first in
-   * --route-files. A route file cannot set a vehicle's own maximum speed, so the vehicles keep the
-   * vType's maximum speed instead of [Spawn.maxSpeedMps].
-   */
-  fun toRouXml(
-      cfg: SumoRouExportConfig = SumoRouExportConfig(),
-      changeEgoTypeTo: String? = null
-  ): String {
-    require(cfg.routeEdges.isNotEmpty()) { "routeEdges must not be empty" }
-
-    fun esc(s: String): String =
-        s.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
-
-    fun fmtTime(t: Double): String = String.format(Locale.US, "%.2f", t)
-    fun fmtPos(p: Float): String = String.format(Locale.US, "%.2f", p)
-
-    val edgesAttr = esc(cfg.routeEdges.joinToString(" "))
-
-    val sorted =
-        placements.sortedWith(compareBy<Spawn>({ it.row }, { it.lane }, { it.positionMeters }))
-
-    return buildString {
-      appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-      appendLine("<routes>")
-      appendLine("""  <route id="${esc(id)}" edges="$edgesAttr"/>""")
-
-      for ((sp, indexWithinType) in sorted.indexedByKey { it.type.idLabel }) {
-        val vehId = getVehicleId(sp.type.idLabel, indexWithinType)
-        var typeId = sp.type.sumoId // e.g., "ego", "car_calm", "car_normal", "car_speedy"
-        if (changeEgoTypeTo != null && typeId == "ego") {
-          typeId = changeEgoTypeTo
-        }
-        val departLane = sp.lane
-
-        appendLine(
-            """  <vehicle id="$vehId" type="${esc(typeId)}" route="${esc(id)}" depart="${fmtTime(cfg.departTimeSeconds)}" departLane="$departLane" departPos="${fmtPos(sp.positionMeters)}" departSpeed="${esc(sp.placementSpeedMps.toString())}"/>""")
-      }
-
-      appendLine("</routes>")
-    }
-  }
-
-  /**
-   * Writes a SUMO *.rou.xml file for this scenario (see [toRouXml]).
-   *
-   * @param outFile Output file path.
-   * @param cfg Configuration for the export.
-   * @param changeEgoTypeTo If non-null, changes the type of the EGO vehicle to the given value.
-   */
-  fun writeRouXml(
-      outFile: Path,
-      cfg: SumoRouExportConfig = SumoRouExportConfig(),
-      changeEgoTypeTo: String? = null
-  ) {
-    Files.createDirectories(outFile.parent)
-    Files.writeString(outFile, toRouXml(cfg, changeEgoTypeTo), StandardCharsets.UTF_8)
-  }
-
-  /**
-   * Returns an ASCII representation of the scenario for debugging purposes: one character per cell
-   * ([GridVehicleType.idCode]), rows from ahead (top) to behind (bottom).
-   *
-   * @return ASCII string representation of the scenario.
-   */
-  fun toASCIIString(): String {
-    val border = "+-----+-----+-----+"
-
-    fun cell(r: Int, l: Int): String = grid[r][l]?.let { "  ${it.type.idCode}  " } ?: "     "
-
-    fun rowLine(r: Int): String = "|" + cell(r, 0) + "|" + cell(r, 1) + "|" + cell(r, 2) + "|"
-
-    return buildString {
-      appendLine(border)
-      appendLine(rowLine(TOP_ROW))
-      appendLine(border)
-      appendLine(rowLine(MIDDLE_ROW))
-      appendLine(border)
-      appendLine(rowLine(BOTTOM_ROW))
-      append(border)
-    }
-  }
 
   override fun equals(other: Any?): Boolean {
     if (this === other) return true

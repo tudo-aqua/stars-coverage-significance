@@ -12,7 +12,9 @@ them as configurable parameters with the listed default, and do not settle them 
 or commit messages.
 - The old tick-level pipeline (the `tickEvaluation` Kotlin package, `scripts/tick_evaluation/`, the
 replay workers and everything else built on the retired `metric_failed_monitors` table) lives only on
-the branch `tick-evaluation`, for reference. Its tables have been dropped from the database. The live
+the branch `tick-evaluation`, for reference. Its tables have been dropped from the database. The
+deferred highway-traffic analysis (`docs/test-bed-plan.md` section 7) and the manual-testing harness
+were removed from this branch as well; that branch still has them. The live
 evaluation worker writes one outcome row per (scenario, mutant) directly to
 `scenario_mutant_outcomes` via `ScenarioMutantOutcomeMetric`.
 - `NOTES.md` documents simulation determinism and the identical tick-0 state across controllers.

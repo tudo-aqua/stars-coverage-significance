@@ -34,11 +34,4 @@ data class Interval(val start: Float, val end: Float) {
    * @return Center point of the interval.
    */
   fun center(): Float = (start + end) / 2.0f
-
-  /**
-   * Checks if the interval is non-empty (i.e., start <= end).
-   *
-   * @return True if the interval is non-empty, false otherwise.
-   */
-  fun isNonEmpty(): Boolean = end + 1e-12 >= start
 }

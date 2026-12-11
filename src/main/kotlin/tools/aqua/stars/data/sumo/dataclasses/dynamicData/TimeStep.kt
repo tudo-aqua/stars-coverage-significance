@@ -58,14 +58,6 @@ class TimeStep(
   val nonEgoVehicles: List<Vehicle> = vehiclesInTick.filter { it != ego }
 
   /**
-   * Gets all vehicles except the given one.
-   *
-   * @param vehicle Vehicle to exclude.
-   * @return List of vehicles except the given one.
-   */
-  fun getOtherVehicles(vehicle: Vehicle): List<Vehicle> = vehiclesInTick.filter { it != vehicle }
-
-  /**
    * Gets a vehicle by its id.
    *
    * @param vehicleId Vehicle id.

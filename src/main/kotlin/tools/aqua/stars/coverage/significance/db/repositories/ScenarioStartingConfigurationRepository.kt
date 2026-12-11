@@ -46,22 +46,6 @@ object ScenarioStartingConfigurationRepository {
   fun getCount(): Long = transaction { scenarios.selectAll().count() }
 
   /**
-   * Returns the [ScenarioStartingConfigurationEntry] with the given [sequenceNumber] or null if not
-   * found.
-   *
-   * @param sequenceNumber The sequence number of the entry to retrieve.
-   * @return The entry with the given sequence number or null if not found.
-   */
-  fun getBySequenceNumber(sequenceNumber: Long): ScenarioStartingConfigurationEntry? = transaction {
-    scenarios
-        .selectAll()
-        .where { scenarios.sequenceNumber eq sequenceNumber }
-        .limit(1)
-        .firstOrNull()
-        ?.toEntry()
-  }
-
-  /**
    * Returns the [ScenarioStartingConfigurationEntry] with the given [id] or null if not found.
    *
    * @param id The id of the entry to retrieve.
@@ -69,23 +53,6 @@ object ScenarioStartingConfigurationRepository {
    */
   fun getById(id: Int): ScenarioStartingConfigurationEntry? = transaction {
     scenarios.selectAll().where { scenarios.id eq id }.limit(1).firstOrNull()?.toEntry()
-  }
-
-  /**
-   * Returns the [ScenarioStartingConfigurationEntry] with the given [humanReadableScenarioId] or
-   * null if not found.
-   *
-   * @param humanReadableScenarioId The human readable scenario id of the entry to retrieve.
-   */
-  fun getByScenarioByHumanReadableScenarioId(
-      humanReadableScenarioId: String
-  ): ScenarioStartingConfigurationEntry? = transaction {
-    scenarios
-        .selectAll()
-        .where { scenarios.humanReadableScenarioId eq humanReadableScenarioId }
-        .limit(1)
-        .firstOrNull()
-        ?.toEntry()
   }
 
   /**
@@ -136,25 +103,6 @@ object ScenarioStartingConfigurationRepository {
         .select(scenarios.sequenceNumber.max())
         .firstOrNull()
         ?.get(scenarios.sequenceNumber.max()) ?: 0L
-  }
-
-  /**
-   * Loads scenario IDs from the database whose sequence numbers are within the given range
-   * [seqFrom] to [seqTo], inclusive. The IDs are returned in ascending order of their sequence
-   * numbers.
-   *
-   * @param seqFrom The starting sequence number (inclusive).
-   * @param seqTo The ending sequence number (inclusive).
-   * @return A list of scenario IDs within the specified sequence number range.
-   */
-  fun loadScenarioIds(seqFrom: Long, seqTo: Long): List<Int> = transaction {
-    scenarios
-        .select(scenarios.id)
-        .where {
-          (scenarios.sequenceNumber greaterEq seqFrom) and (scenarios.sequenceNumber lessEq seqTo)
-        }
-        .orderBy(scenarios.sequenceNumber to SortOrder.ASC)
-        .map { it[scenarios.id].value }
   }
 
   /**

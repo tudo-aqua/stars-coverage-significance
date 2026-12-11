@@ -79,16 +79,6 @@ class ConsoleProgress(
     render(done, message)
   }
 
-  /**
-   * Finishes the progress bar and renders the final message.
-   *
-   * @param message Optional message to append to the progress bar.
-   */
-  fun finish(message: String = "") {
-    done = total
-    render(done, message)
-  }
-
   /** Static helper to format seconds as H:MM:SS. */
   companion object {
     /**

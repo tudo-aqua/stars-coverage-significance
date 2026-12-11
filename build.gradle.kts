@@ -38,17 +38,12 @@ dependencies {
   implementation(group = "tools.aqua", name = "stars-core")
   testImplementation(testFixtures("tools.aqua:stars-core"))
   implementation(group = "tools.aqua", name = "stars-logic-kcmftbl")
-  implementation(
-      group = "org.jetbrains.lets-plot", name = "lets-plot-kotlin-jvm", version = "4.9.3")
   detektPlugins(
       group = "io.gitlab.arturbosch.detekt", name = "detekt-rules-libraries", version = "1.23.8")
 
   implementation("org.jetbrains.exposed:exposed-core:0.53.0")
   implementation("org.jetbrains.exposed:exposed-jdbc:0.53.0")
   implementation("org.jetbrains.exposed:exposed-java-time:0.53.0")
-
-  implementation("org.jetbrains.lets-plot:lets-plot-kotlin-jvm:4.12.0")
-  implementation("org.jetbrains.lets-plot:lets-plot-image-export:4.8.1")
 
   runtimeOnly("org.postgresql:postgresql:42.7.3")
   implementation(
@@ -186,53 +181,5 @@ val runStartScenarioDraws by
       classpath = sourceSets.main.get().runtimeClasspath
       workingDir = rootProject.projectDir
     }
-
-// ---------------------------------------------------------------------------------------------
-// Not part of the current pipeline. Uncomment a task to use it again.
-// Highway traffic analysis: deferred (docs/test-bed-plan.md section 7, D8).
-// ---------------------------------------------------------------------------------------------
-
-// val createHighwayTrafficAnalysisChunkJobs by
-//     tasks.registering(JavaExec::class) {
-//       group = "application"
-//       description = "Create highway traffic chunk jobs."
-//       dependsOn(tasks.run.get().taskDependencies)
-//
-//       mainClass.set("tools.aqua.stars.coverage.significance.CreateHighwayTrafficChunkJobsKt")
-//       classpath = sourceSets.main.get().runtimeClasspath
-//
-//       // optional
-//       // jvmArgs = listOf("-Xmx64g")
-//       // args = listOf("--flag", "value")
-//     }
-
-// val runHighwayTrafficAnalysis by
-//     tasks.registering(JavaExec::class) {
-//       group = "application"
-//       description = "Run highway traffic analysis."
-//       dependsOn(tasks.run.get().taskDependencies)
-//
-//       mainClass.set("tools.aqua.stars.coverage.significance.RunHighwayTrafficAnalysisKt")
-//       classpath = sourceSets.main.get().runtimeClasspath
-//
-//       // optional
-//       // jvmArgs = listOf("-Xmx64g")
-//       // args = listOf("--flag", "value")
-//     }
-
-// val startHighwayAnalysisProgressMonitor by
-//     tasks.registering(JavaExec::class) {
-//       group = "application"
-//       description = "Start the progress monitor for highway analysis."
-//       dependsOn(tasks.run.get().taskDependencies)
-//
-//
-// mainClass.set("tools.aqua.stars.coverage.significance.StartHighwayAnalysisProgressMonitorKt")
-//       classpath = sourceSets.main.get().runtimeClasspath
-//
-//       // optional
-//       // jvmArgs = listOf("-Xmx64g")
-//       // args = listOf("--flag", "value")
-//     }
 
 kotlin { jvmToolchain(21) }

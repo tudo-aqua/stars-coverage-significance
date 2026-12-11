@@ -18,14 +18,11 @@
 package tools.aqua.stars.coverage.significance.tsc
 
 import kotlin.math.abs
-import tools.aqua.stars.core.evaluation.Predicate
 import tools.aqua.stars.core.evaluation.Predicate.Companion.predicate
 import tools.aqua.stars.core.evaluation.VariablePredicate.Companion.predicate
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.TimeStep
 import tools.aqua.stars.data.sumo.dataclasses.dynamicData.Vehicle
 import tools.aqua.stars.logic.kcmftbl.firstorder.exists
-
-typealias SumoPredicate = Predicate<TimeStep>
 
 /** Lane index constant for the right lane. */
 const val LANE_INDEX_RIGHT = 0
@@ -87,38 +84,6 @@ val noVehicleBetweenOnSameLane =
             betweenVehicle != other &&
             isInFrontOnSameLane.holds(tick, betweenVehicle to ego) &&
             isBehindOnSameLane.holds(tick, betweenVehicle to other)
-      }
-    }
-
-/**
- * Predicate to determine if there is no vehicle between the ego vehicle and another vehicle on the
- * left lane.
- */
-val noVehicleBetweenOnLeftLane =
-    predicate<TimeStep, Pair<Vehicle, Vehicle>>("No Vehicle Between On Left Lane") {
-        tick,
-        (ego, other) ->
-      tick.vehiclesInTick.none { betweenVehicle ->
-        betweenVehicle != ego &&
-            betweenVehicle != other &&
-            isInFrontOnLeftLane.holds(tick, betweenVehicle to ego) &&
-            isBehindOnLeftLane.holds(tick, betweenVehicle to other)
-      }
-    }
-
-/**
- * Predicate to determine if there is no vehicle between the ego vehicle and another vehicle on the
- * right lane.
- */
-val noVehicleBetweenOnRightLane =
-    predicate<TimeStep, Pair<Vehicle, Vehicle>>("No Vehicle Between On Right Lane") {
-        tick,
-        (ego, other) ->
-      tick.vehiclesInTick.none { betweenVehicle ->
-        betweenVehicle != ego &&
-            betweenVehicle != other &&
-            isInFrontOnRightLane.holds(tick, betweenVehicle to ego) &&
-            isBehindOnRightLane.holds(tick, betweenVehicle to other)
       }
     }
 

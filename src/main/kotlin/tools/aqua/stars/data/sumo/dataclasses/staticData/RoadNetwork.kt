@@ -34,17 +34,9 @@ data class RoadNetwork(
   /** Junction lookup by id. */
   val junctionById: Map<String, Junction> = junctions.associateBy { it.junctionId }
 
-  /** Edge lookup by id. */
-  val edgeById: Map<String, Edge> = edges.associateBy { it.edgeId }
-
   /** Lane lookup by id (lanes are nested inside edges in `.net.xml`). */
   val laneById: Map<String, Lane> = buildMap {
     for (edge in edges) for (lane in edge.lanes) put(lane.laneId, lane)
-  }
-
-  /** Edge lookup by lane id (convenience). */
-  val edgeByLaneId: Map<String, Edge> = buildMap {
-    for (lane in laneById.values) put(lane.laneId, lane.parentEdge)
   }
 
   /** Flat list of all lanes. */

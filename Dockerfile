@@ -42,18 +42,13 @@ ENV PATH="${SUMO_HOME}/bin:${PATH}"
 RUN ln -s /opt/sumo/bin/liblibsumojni.so /usr/lib/liblibsumojni.so
 
 RUN pip3 install --break-system-packages --ignore-installed --no-cache-dir \
-    matplotlib \
     numpy \
-    pandas \
-    scipy \
     lightgbm \
     polars \
-    connectorx \
     graphviz \
     psycopg2-binary \
-    pyarrow \
-    scikit-learn \
-    optuna
+    optuna \
+    tqdm
 
 # Clone repository into the image
 ARG REPO_URL=https://github.com/tudo-aqua/stars-coverage-significance

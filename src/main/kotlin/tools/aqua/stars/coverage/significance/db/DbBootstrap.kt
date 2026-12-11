@@ -26,9 +26,6 @@ import org.jetbrains.exposed.sql.SchemaUtils.createMissingTablesAndColumns
 import org.jetbrains.exposed.sql.transactions.TransactionManager
 import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.tables.EvaluationRunsTable
-import tools.aqua.stars.coverage.significance.db.tables.HighwayTrafficAnalysisJobsTable
-import tools.aqua.stars.coverage.significance.db.tables.HighwayTrafficLongTailTable
-import tools.aqua.stars.coverage.significance.db.tables.HighwayTrafficScenariosTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantScenarioChunkJobsTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioLeafAssignmentsTable
@@ -182,15 +179,11 @@ object DbBootstrap {
     transaction {
       createMissingTablesAndColumns(
           EvaluationRunsTable,
-          HighwayTrafficScenariosTable,
-          HighwayTrafficAnalysisJobsTable,
           TSCsTable,
           MutantsTable,
           ScenarioStartingConfigurationTable,
           TSCInstancesTable,
-          // MetricStartingValidTSCInstancesTable,
           MutantScenarioChunkJobsTable,
-          HighwayTrafficLongTailTable,
           ScenarioMutantOutcomesTable,
           ScenarioTreeRunsTable,
           ScenarioLeafAssignmentsTable,

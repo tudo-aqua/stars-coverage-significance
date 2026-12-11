@@ -26,7 +26,6 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.dataclasses.TSCInstanceEntry
 import tools.aqua.stars.coverage.significance.db.db
 import tools.aqua.stars.coverage.significance.db.tables.TSCInstancesTable
-import tools.aqua.stars.coverage.significance.postEvaluation.dataclasses.ScenarioIdAndJSON
 
 /** Repository for [TSCInstanceEntry]s. */
 object TSCInstancesRepository {
@@ -39,23 +38,6 @@ object TSCInstancesRepository {
    */
   fun countByTSC(tscId: Int): Long = db {
     TSCInstancesTable.selectAll().where(TSCInstancesTable.tsc eq tscId).count()
-  }
-
-  /**
-   * Returns the existing row with the same [instanceJson], or null if none exists.
-   *
-   * @param instanceJson The instance JSON to look up.
-   * @param tscEntryId The ID of the TSC entry.
-   * @return The matching row, or null if none exists.
-   */
-  fun getByInstanceJson(instanceJson: String, tscEntryId: Int): TSCInstanceEntry? = transaction {
-    TSCInstancesTable.selectAll()
-        .where {
-          (TSCInstancesTable.tsc eq tscEntryId) and (TSCInstancesTable.instanceJson eq instanceJson)
-        }
-        .limit(1)
-        .firstOrNull()
-        ?.toEntry()
   }
 
   /**
@@ -111,18 +93,6 @@ object TSCInstancesRepository {
           instanceJson = this[TSCInstancesTable.instanceJson],
           humanReadableString = this[TSCInstancesTable.humanReadableString],
       )
-
-  /**
-   * Returns a list of all scenario instances with their JSON.
-   *
-   * @return List of [ScenarioIdAndJSON] objects.
-   */
-  fun getAllScenariosWithJSON(): List<ScenarioIdAndJSON> =
-      TSCInstancesTable.select(TSCInstancesTable.id, TSCInstancesTable.instanceJson).map { row ->
-        ScenarioIdAndJSON(
-            scenarioInstanceId = row[TSCInstancesTable.id].value,
-            scenarioInstanceJson = row[TSCInstancesTable.instanceJson])
-      }
 
   /**
    * Returns a list of all [TSCInstanceEntry]s.
