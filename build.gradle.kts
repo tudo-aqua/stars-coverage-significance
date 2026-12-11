@@ -137,7 +137,8 @@ val startProgressMonitor by
 val runThresholdSweep by
     tasks.registering(JavaExec::class) {
       group = "application"
-      description = "Threshold sweep for the TTC and TG oracles (test-bed plan step A.2a)."
+      description =
+          "Threshold sweep for the TTC and TG oracles (test-bed plan step A.2a). Args: --maxPoolLoss=."
       dependsOn(tasks.run.get().taskDependencies)
 
       mainClass.set("tools.aqua.stars.coverage.significance.RunThresholdSweepKt")
@@ -158,6 +159,18 @@ val exportMutantFailures by
       workingDir = rootProject.projectDir
     }
 
+val exportOracleViolations by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Writes the (scenario, controller) rows of scenario_mutant_outcomes that violate the TTC or TG oracle to postEvaluation/oracle_violations/<oracle>/. Args: --oracle=ttc|tg, --front=, --rear=, --rearMode=always|after_lane_change, --fromSweep=, --outputDir=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunOracleViolationExportKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 val exportStartScenarioFeatures by
     tasks.registering(JavaExec::class) {
       group = "application"
@@ -174,7 +187,7 @@ val runStartScenarioDraws by
     tasks.registering(JavaExec::class) {
       group = "application"
       description =
-          "Draw experiments (random, grouped) on the leaves of scenario_tree_runs, written to postEvaluation/start_scenario_draws/. Args: --treeRuns=, --strategies=, --repetitions=, --seed=, --suiteSizes=, --threads=, --outputDir=, --accidentsCsv=."
+          "Draw experiments (random, grouped) on the leaves of scenario_tree_runs, written to postEvaluation/start_scenario_draws/. Args: --treeRuns=, --oracle=, --strategies=, --repetitions=, --seed=, --suiteSizes=, --threads=, --outputDir=, --trainKillsCsv= (alias --accidentsCsv=), --scoreKillsCsv=."
       dependsOn(tasks.run.get().taskDependencies)
 
       mainClass.set("tools.aqua.stars.coverage.significance.RunStartScenarioDrawsKt")

@@ -330,7 +330,7 @@ object MutantFailureExport {
 
     File(dir, "controllers.csv")
         .writeText(
-            csv(
+            Csv.table(
                 listOf(
                     "controller_id",
                     "mutant_number",
@@ -361,7 +361,7 @@ object MutantFailureExport {
                 }))
     File(dir, "accidents.csv")
         .writeText(
-            csv(
+            Csv.table(
                 listOf(
                     "scenario_config_id",
                     "controller_id",
@@ -386,7 +386,7 @@ object MutantFailureExport {
                 }))
     File(dir, "scenarios.csv")
         .writeText(
-            csv(
+            Csv.table(
                 listOf(
                     "scenario_config_id",
                     "human_readable_scenario_id",
@@ -400,18 +400,6 @@ object MutantFailureExport {
   /** The [kind] lines of [diff], trimmed and joined by newlines. */
   private fun codeLines(diff: List<DiffLine>, kind: String): String =
       diff.filter { it.kind == kind }.joinToString("\n") { it.text.trim() }
-
-  /** RFC 4180 CSV; `null` becomes an empty field. */
-  private fun csv(header: List<String>, rows: List<List<Any?>>): String = buildString {
-    appendLine(header.joinToString(","))
-    for (row in rows) appendLine(row.joinToString(",") { field(it) })
-  }
-
-  private fun field(value: Any?): String {
-    val s = value?.toString() ?: return ""
-    return if (s.any { it == ',' || it == '"' || it == '\n' }) "\"${s.replace("\"", "\"\"")}\""
-    else s
-  }
 
   private fun log(startNanos: Long, message: String) =
       println("[%7.1f s] %s".format((System.nanoTime() - startNanos) / 1e9, message))

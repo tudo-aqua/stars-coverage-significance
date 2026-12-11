@@ -21,11 +21,11 @@ import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.Column
+import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.AI_PILOT_CLASS_NAME
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
-import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable
 
 /**
  * One `min*` column of [ScenarioMutantOutcomesTable] used as an oracle input.
@@ -52,7 +52,11 @@ enum class OracleMeasure(
   /** Time gap of the vehicle behind, all ticks. */
   TG_REAR(TG, REAR, ALWAYS, ScenarioMutantOutcomesTable.minRearTg),
   /** Time gap of the vehicle behind, only after an ego lane change. */
-  TG_REAR_AFTER_LC(TG, REAR, AFTER_LANE_CHANGE, ScenarioMutantOutcomesTable.minRearTgAfterLc),
+  TG_REAR_AFTER_LC(TG, REAR, AFTER_LANE_CHANGE, ScenarioMutantOutcomesTable.minRearTgAfterLc);
+
+  /** Key of this measure in `chosen.json`: `oracle/side/mode`. */
+  val key: String
+    get() = "$oracle/$side/$mode"
 }
 
 private const val TTC = "ttc"
@@ -63,33 +67,42 @@ private const val ALWAYS = "always"
 private const val AFTER_LANE_CHANGE = "after_lane_change"
 
 /**
- * [ScenarioMutantOutcomesTable] in memory: per-scenario vectors for the baseline and
- * mutant-by-scenario matrices (index `mutant * scenarioCount + scenario`) for the mutants. Missing
- * values are +infinity (never a violation) and `false`.
+ * The baseline's outcomes, one entry per scenario index. Missing values are +infinity (never a
+ * violation).
  *
  * @property scenarioCount Number of starting scenarios.
- * @property mutantCount Number of mutants (baseline and AiPilot excluded).
- * @property baselineAccident Whether the baseline had an accident, per scenario.
- * @property baselineLaneChanged Whether the baseline changed lanes, per scenario.
- * @property baseline Baseline minimum per [OracleMeasure], per scenario.
- * @property mutantAccident Whether the mutant had an accident, per (mutant, scenario).
- * @property mutant Mutant minimum per [OracleMeasure], per (mutant, scenario).
+ * @property accident Whether the baseline had an accident, per scenario.
+ * @property laneChanged Whether the baseline changed lanes, per scenario.
+ * @property values Baseline minimum per [OracleMeasure], per scenario.
  */
 @Suppress("UseDataClass") // A data class would compare the arrays by reference in equals().
-class OutcomeMatrices(
+class BaselineOutcomes(
     val scenarioCount: Int,
-    val mutantCount: Int,
-    val baselineAccident: BooleanArray,
-    val baselineLaneChanged: BooleanArray,
-    val baseline: Map<OracleMeasure, FloatArray>,
-    val mutantAccident: BooleanArray,
-    val mutant: Map<OracleMeasure, FloatArray>,
+    val accident: BooleanArray,
+    val laneChanged: BooleanArray,
+    val values: Map<OracleMeasure, FloatArray>,
+)
+
+/**
+ * One oracle setting of the sweep: "any of [thresholds] violated" (`min < threshold`, combined with
+ * OR), or G0 when [thresholds] is empty.
+ *
+ * @property oracle `g0`, `ttc` or `tg`.
+ * @property side `front`, `rear`, `front+rear` or empty.
+ * @property mode Mode of the measure, the rear mode of a combined row, or empty.
+ * @property label Threshold(s) as written to `sweep.csv`.
+ * @property thresholds The measures and their thresholds.
+ */
+data class OracleSetting(
+    val oracle: String,
+    val side: String,
+    val mode: String,
+    val label: String,
+    val thresholds: List<Pair<OracleMeasure, Float>>,
 ) {
-  /** G0 kills: the mutant has an accident and the baseline does not (D9). */
-  val g0Kills: BooleanArray =
-      BooleanArray(mutantCount * scenarioCount) {
-        mutantAccident[it] && !baselineAccident[it % scenarioCount]
-      }
+  /** Whether this is the accident oracle. */
+  val isG0: Boolean
+    get() = thresholds.isEmpty()
 }
 
 /**
@@ -119,19 +132,10 @@ data class SweepStats(
 /**
  * One line of `sweep.csv`.
  *
- * @property oracle `g0`, `ttc` or `tg`.
- * @property side `front`, `rear`, `front+rear` or empty.
- * @property mode Rear mode, or empty.
- * @property threshold Threshold in seconds (`front/rear` for combined rows), or empty.
+ * @property setting The oracle setting.
  * @property stats The numbers.
  */
-data class SweepRow(
-    val oracle: String,
-    val side: String,
-    val mode: String,
-    val threshold: String,
-    val stats: SweepStats,
-)
+data class SweepRow(val setting: OracleSetting, val stats: SweepStats)
 
 /**
  * Chosen front and rear thresholds of one oracle and rear mode, combined with OR.
@@ -173,13 +177,108 @@ data class ChosenThresholds(
 )
 
 /**
- * Step A.2a of `docs/test-bed-plan.md`: threshold sweep for the TTC and TG oracles (P5, P6).
+ * Counts kills of every [OracleSetting] over a stream of mutant outcome rows, without keeping the
+ * rows. A kill is a mutant violation in a scenario the baseline does not violate (D9).
+ *
+ * @param baseline The baseline's outcomes.
+ * @param settings The settings to count.
+ * @param mutantCount Number of mutants; rows carry a mutant index below it.
+ */
+class SweepAccumulator(
+    private val baseline: BaselineOutcomes,
+    private val settings: List<OracleSetting>,
+    private val mutantCount: Int,
+) {
+  private val n = baseline.scenarioCount
+  private val baseViolations: List<BooleanArray> = settings.map { baselineViolations(it) }
+  private val measureIndex: List<IntArray> =
+      settings.map { s -> IntArray(s.thresholds.size) { s.thresholds[it].first.ordinal } }
+  private val thresholdValues: List<FloatArray> =
+      settings.map { s -> FloatArray(s.thresholds.size) { s.thresholds[it].second } }
+  private val kills = IntArray(settings.size * mutantCount)
+  private val intersection = LongArray(settings.size)
+  private val union = LongArray(settings.size)
+
+  /** Rows accepted so far. */
+  var rows: Long = 0L
+    private set
+
+  /**
+   * Adds one (scenario, mutant) outcome.
+   *
+   * @param scenario Scenario index (`0 until scenarioCount`).
+   * @param mutant Mutant index (`0 until mutantCount`).
+   * @param accident Whether the mutant had an accident.
+   * @param values The mutant's minimum per [OracleMeasure], indexed by ordinal; +infinity if none.
+   */
+  fun accept(scenario: Int, mutant: Int, accident: Boolean, values: FloatArray) {
+    rows++
+    val g0 = accident && !baseline.accident[scenario]
+    for (k in settings.indices) {
+      val killed =
+          if (settings[k].isG0) g0
+          else !baseViolations[k][scenario] && violates(values, measureIndex[k], thresholdValues[k])
+      if (killed) kills[k * mutantCount + mutant]++
+      if (killed && g0) intersection[k]++
+      if (killed || g0) union[k]++
+    }
+  }
+
+  /** The numbers of every setting, in the order of the settings. */
+  fun stats(): List<SweepStats> =
+      settings.indices.map { k ->
+        val violations = baseViolations[k].count { it }
+        val withLaneChange = (0 until n).count { baseViolations[k][it] && baseline.laneChanged[it] }
+        val pool = n - violations
+        var killPairs = 0L
+        var killable = 0
+        var over90 = 0
+        for (m in 0 until mutantCount) {
+          val c = kills[k * mutantCount + m]
+          killPairs += c
+          if (c > 0) killable++
+          if (c > OVER_KILL_SHARE * pool) over90++
+        }
+        SweepStats(
+            baselineViolations = violations,
+            baselineViolationsWithLaneChange = withLaneChange,
+            poolLoss = violations.toDouble() / n,
+            pool = pool,
+            killableMutants = killable,
+            mutantsKilledInOver90Pct = over90,
+            killPairs = killPairs,
+            jaccardWithG0 = if (union[k] > 0) intersection[k].toDouble() / union[k] else Double.NaN,
+        )
+      }
+
+  private fun baselineViolations(setting: OracleSetting): BooleanArray =
+      if (setting.isG0) baseline.accident.copyOf()
+      else {
+        val cols = setting.thresholds.map { (m, t) -> baseline.values.getValue(m) to t }
+        BooleanArray(n) { s -> cols.any { (col, t) -> col[s] < t } }
+      }
+
+  private fun violates(values: FloatArray, measures: IntArray, thresholds: FloatArray): Boolean {
+    for (i in measures.indices) if (values[measures[i]] < thresholds[i]) return true
+    return false
+  }
+
+  private companion object {
+    const val OVER_KILL_SHARE = 0.9
+  }
+}
+
+/**
+ * Step A.2a of `docs/test-bed-plan.md`: threshold sweep for the TTC and TG oracles (P5, P6, D28).
  *
  * For every [OracleMeasure] and every threshold of [GRID], counts the scenarios the baseline
  * violates (`min < threshold`). Per measure, the largest threshold whose share of such scenarios is
  * at most `maxPoolLoss` is chosen; only the baseline enters this choice. The chosen front and rear
  * thresholds are then combined (front OR rear) and their joint pool loss is reported, which can
  * exceed the limit. Mutant numbers are descriptive only. AiPilot is left out of them.
+ *
+ * The table is read twice and never held in memory: first the baseline rows, which fix the pool and
+ * the thresholds, then every mutant row, streamed into a [SweepAccumulator].
  */
 object ThresholdSweep {
 
@@ -187,7 +286,7 @@ object ThresholdSweep {
   val GRID: Map<String, List<Float>> =
       mapOf(
           TTC to listOf(1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f),
-          TG to listOf(0.5f, 0.7f, 0.9f, 1.0f, 1.2f, 1.5f),
+          TG to listOf(0.5f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f),
       )
 
   /** Default pool-loss limit (P5). */
@@ -197,8 +296,16 @@ object ThresholdSweep {
   const val OUTPUT_DIR: String = "postEvaluation/threshold_sweep"
 
   private const val CHUNK_SCENARIOS = 2048
-  private const val OVER_KILL_SHARE = 0.9
+  private const val FETCH_SIZE = 50_000
   private val json = Json { prettyPrint = true }
+
+  /** Front measure and rear measures of each oracle, for the combined rows. */
+  private val COMBINATIONS: List<Pair<OracleMeasure, List<OracleMeasure>>> =
+      listOf(
+          OracleMeasure.TTC_FRONT to
+              listOf(OracleMeasure.TTC_REAR, OracleMeasure.TTC_REAR_AFTER_LC),
+          OracleMeasure.TG_FRONT to listOf(OracleMeasure.TG_REAR, OracleMeasure.TG_REAR_AFTER_LC),
+      )
 
   /**
    * Loads the table, runs the sweep, prints it and writes the outputs to [OUTPUT_DIR].
@@ -207,17 +314,29 @@ object ThresholdSweep {
    */
   fun run(maxPoolLoss: Double = DEFAULT_MAX_POOL_LOSS) {
     val t0 = System.nanoTime()
-    val data = load()
+    val controllers = loadControllers()
+    val (scenarioIds, baseline) = loadBaseline(controllers.baselineId)
     val t1 = System.nanoTime()
-    println("${data.scenarioCount} scenarios, ${data.mutantCount} mutants (AiPilot excluded)")
+    println(
+        "${baseline.scenarioCount} scenarios with a baseline row, " +
+            "${controllers.mutantRow.size} mutants (AiPilot excluded); baseline loaded in " +
+            "%.1f s".format((t1 - t0) / 1e9))
 
-    val (rows, chosen) = sweep(data, maxPoolLoss)
+    val (settings, chosen) = chooseSettings(baseline, maxPoolLoss)
+    val accumulator = SweepAccumulator(baseline, settings, controllers.mutantRow.size)
+    streamMutants(scenarioIds, controllers, accumulator)
     val t2 = System.nanoTime()
+    val expected = controllers.mutantRow.size.toLong() * baseline.scenarioCount
+    if (accumulator.rows != expected) {
+      // Missing rows count as "no violation"; say so instead of hiding it.
+      println("WARNING: ${expected - accumulator.rows} missing (scenario, mutant) pairs")
+    }
 
+    val rows = settings.zip(accumulator.stats()) { s, st -> SweepRow(s, st) }
     val dir = File(OUTPUT_DIR).apply { mkdirs() }
     val csv = toCsv(rows)
     File(dir, "sweep.csv").writeText(csv)
-    val seconds = mapOf("load" to (t1 - t0) / 1e9, "sweep" to (t2 - t1) / 1e9)
+    val seconds = mapOf("baseline" to (t1 - t0) / 1e9, "mutants" to (t2 - t1) / 1e9)
     val chosenJson =
         json.encodeToString(ChosenThresholds.serializer(), chosen.copy(seconds = seconds))
     File(dir, "chosen.json").writeText(chosenJson)
@@ -227,39 +346,58 @@ object ThresholdSweep {
   }
 
   /**
-   * Runs the sweep on [data].
+   * Runs the sweep on in-memory data; [feed] passes every mutant row to the accumulator.
    *
    * @return The `sweep.csv` rows and the chosen thresholds (without timings).
    */
-  fun sweep(data: OutcomeMatrices, maxPoolLoss: Double): Pair<List<SweepRow>, ChosenThresholds> {
-    val rows = mutableListOf<SweepRow>()
-    val g0 = stats(data, data.baselineAccident, data.g0Kills)
-    rows += SweepRow("g0", "", "", "", g0)
+  fun sweep(
+      baseline: BaselineOutcomes,
+      mutantCount: Int,
+      maxPoolLoss: Double,
+      feed: (SweepAccumulator) -> Unit,
+  ): Pair<List<SweepRow>, ChosenThresholds> {
+    val (settings, chosen) = chooseSettings(baseline, maxPoolLoss)
+    val accumulator = SweepAccumulator(baseline, settings, mutantCount)
+    feed(accumulator)
+    return settings.zip(accumulator.stats()) { s, st -> SweepRow(s, st) } to chosen
+  }
 
+  /**
+   * Picks the thresholds from the baseline alone and lists every setting to count: G0, each grid
+   * value of each measure, and the combined choices.
+   */
+  fun chooseSettings(
+      baseline: BaselineOutcomes,
+      maxPoolLoss: Double,
+  ): Pair<List<OracleSetting>, ChosenThresholds> {
+    val n = baseline.scenarioCount
+    fun poolLoss(thresholds: List<Pair<OracleMeasure, Float>>): Double {
+      val cols = thresholds.map { (m, t) -> baseline.values.getValue(m) to t }
+      return (0 until n).count { s -> cols.any { (col, t) -> col[s] < t } }.toDouble() / n
+    }
+
+    val settings = mutableListOf(OracleSetting("g0", "", "", "", emptyList()))
     val chosen = mutableMapOf<OracleMeasure, Float?>()
     for (measure in OracleMeasure.entries) {
       val grid = GRID.getValue(measure.oracle)
       var best: Float? = null
       for (threshold in grid) {
-        val s = evaluate(data, listOf(measure to threshold))
-        rows += SweepRow(measure.oracle, measure.side, measure.mode, threshold.toString(), s)
-        if (s.poolLoss <= maxPoolLoss) best = threshold
+        val thresholds = listOf(measure to threshold)
+        settings +=
+            OracleSetting(
+                measure.oracle, measure.side, measure.mode, threshold.toString(), thresholds)
+        if (poolLoss(thresholds) <= maxPoolLoss) best = threshold
       }
       if (best == grid.last()) {
         println(
-            "WARNING: ${measure.oracle}/${measure.side}/${measure.mode} is at the top of the " +
-                "grid; the pool-loss limit does not bound it")
+            "WARNING: ${measure.key} is at the top of the grid; the pool-loss limit does not " +
+                "bound it")
       }
       chosen[measure] = best
     }
 
     val combined = mutableListOf<CombinedChoice>()
-    for ((front, rears) in
-        listOf(
-            OracleMeasure.TTC_FRONT to
-                listOf(OracleMeasure.TTC_REAR, OracleMeasure.TTC_REAR_AFTER_LC),
-            OracleMeasure.TG_FRONT to listOf(OracleMeasure.TG_REAR, OracleMeasure.TG_REAR_AFTER_LC),
-        )) {
+    for ((front, rears) in COMBINATIONS) {
       for (rear in rears) {
         val f = chosen[front]
         val r = chosen[rear]
@@ -268,74 +406,26 @@ object ThresholdSweep {
               "WARNING: no ${front.oracle} threshold within the limit (front $f, rear/${rear.mode} $r)")
           continue
         }
-        val s = evaluate(data, listOf(front to f, rear to r))
-        rows += SweepRow(front.oracle, "front+rear", rear.mode, "$f/$r", s)
-        combined +=
-            CombinedChoice(front.oracle, rear.mode, f, r, s.poolLoss, s.poolLoss <= maxPoolLoss)
+        val thresholds = listOf(front to f, rear to r)
+        val loss = poolLoss(thresholds)
+        settings += OracleSetting(front.oracle, "front+rear", rear.mode, "$f/$r", thresholds)
+        combined += CombinedChoice(front.oracle, rear.mode, f, r, loss, loss <= maxPoolLoss)
       }
     }
 
-    val perSide = chosen.entries.associate { (m, t) -> "${m.oracle}/${m.side}/${m.mode}" to t }
-    return rows to ChosenThresholds(maxPoolLoss, GRID, perSide, combined, emptyMap())
+    val perSide = chosen.entries.associate { (m, t) -> m.key to t }
+    return settings to ChosenThresholds(maxPoolLoss, GRID, perSide, combined, emptyMap())
   }
 
   /**
-   * Evaluates the oracle "any of [thresholds] violated" (`min < threshold`, combined with OR). A
-   * kill is a mutant violation in a scenario the baseline does not violate (D9).
+   * Ids of the baseline and of the mutants.
+   *
+   * @property baselineId Id of the baseline in [MutantsTable].
+   * @property mutantRow Mutant index per id in [MutantsTable] (baseline and AiPilot excluded).
    */
-  fun evaluate(data: OutcomeMatrices, thresholds: List<Pair<OracleMeasure, Float>>): SweepStats {
-    val n = data.scenarioCount
-    val baseCols = thresholds.map { (m, t) -> data.baseline.getValue(m) to t }
-    val baseViolations = BooleanArray(n) { s -> baseCols.any { (col, t) -> col[s] < t } }
-    val mutCols = thresholds.map { (m, t) -> data.mutant.getValue(m) to t }
-    val kills =
-        BooleanArray(data.mutantCount * n) { i ->
-          !baseViolations[i % n] && mutCols.any { (col, t) -> col[i] < t }
-        }
-    return stats(data, baseViolations, kills)
-  }
+  private class Controllers(val baselineId: Int, val mutantRow: Map<Int, Int>)
 
-  private fun stats(
-      data: OutcomeMatrices,
-      baseViolations: BooleanArray,
-      kills: BooleanArray
-  ): SweepStats {
-    val n = data.scenarioCount
-    val violations = baseViolations.count { it }
-    val withLaneChange = (0 until n).count { baseViolations[it] && data.baselineLaneChanged[it] }
-    val pool = n - violations
-    var killPairs = 0L
-    var intersection = 0L
-    var union = 0L
-    var killable = 0
-    var over90 = 0
-    for (m in 0 until data.mutantCount) {
-      var k = 0
-      for (i in m * n until (m + 1) * n) {
-        if (kills[i]) k++
-        if (kills[i] && data.g0Kills[i]) intersection++
-        if (kills[i] || data.g0Kills[i]) union++
-      }
-      killPairs += k
-      if (k > 0) killable++
-      if (k > OVER_KILL_SHARE * pool) over90++
-    }
-    return SweepStats(
-        baselineViolations = violations,
-        baselineViolationsWithLaneChange = withLaneChange,
-        poolLoss = violations.toDouble() / n,
-        pool = pool,
-        killableMutants = killable,
-        mutantsKilledInOver90Pct = over90,
-        killPairs = killPairs,
-        jaccardWithG0 = if (union > 0) intersection.toDouble() / union else Double.NaN,
-    )
-  }
-
-  /** Reads [ScenarioMutantOutcomesTable] in chunks of scenario ids into [OutcomeMatrices]. */
-  private fun load(): OutcomeMatrices = transaction {
-    val sc = ScenarioStartingConfigurationTable
-    val scenarioIds = sc.select(sc.id).map { it[sc.id].value }.sorted().toIntArray()
+  private fun loadControllers(): Controllers = transaction {
     val controllers =
         MutantsTable.select(MutantsTable.id, MutantsTable.mutantNumber, MutantsTable.className)
             .map {
@@ -352,49 +442,80 @@ object ThresholdSweep {
             .sorted()
             .withIndex()
             .associate { (row, id) -> id to row }
-
-    val n = scenarioIds.size
-    val cells = mutantRow.size * n
-    val baseAccident = BooleanArray(n)
-    val baseLaneChanged = BooleanArray(n)
-    val base = OracleMeasure.entries.associateWith { FloatArray(n) { Float.POSITIVE_INFINITY } }
-    val mutAccident = BooleanArray(cells)
-    val mut = OracleMeasure.entries.associateWith { FloatArray(cells) { Float.POSITIVE_INFINITY } }
-    var baseFilled = 0
-    var mutFilled = 0L
-
-    val t = ScenarioMutantOutcomesTable
-    val columns =
-        listOf(t.scenarioConfigId, t.mutantId, t.accidentAny, t.nLaneChanges) +
-            OracleMeasure.entries.map { it.column }
-    for (chunk in scenarioIds.asList().chunked(CHUNK_SCENARIOS)) {
-      t.select(columns)
-          .where { t.scenarioConfigId.between(chunk.first(), chunk.last()) }
-          .forEach { r ->
-            val s = scenarioIds.binarySearch(r[t.scenarioConfigId])
-            val id = r[t.mutantId]
-            if (id == baselineId) {
-              baseAccident[s] = r[t.accidentAny]
-              baseLaneChanged[s] = r[t.nLaneChanges] > 0
-              for ((m, col) in base) col[s] = r[m.column] ?: Float.POSITIVE_INFINITY
-              baseFilled++
-            } else {
-              val row = mutantRow[id] ?: return@forEach // AiPilot
-              val i = row * n + s
-              mutAccident[i] = r[t.accidentAny]
-              for ((m, col) in mut) col[i] = r[m.column] ?: Float.POSITIVE_INFINITY
-              mutFilled++
-            }
-          }
-    }
-    if (baseFilled != n || mutFilled != cells.toLong()) {
-      // Missing rows count as "no violation"; say so instead of hiding it.
-      println(
-          "WARNING: ${n - baseFilled} scenarios without a baseline row, " +
-              "${cells - mutFilled} missing (scenario, mutant) pairs")
-    }
-    OutcomeMatrices(n, mutantRow.size, baseAccident, baseLaneChanged, base, mutAccident, mut)
+    Controllers(baselineId, mutantRow)
   }
+
+  /**
+   * Reads the baseline rows. The scenarios are those with a baseline row, so that a partly
+   * evaluated scenario set does not count its unevaluated scenarios as violation-free.
+   *
+   * @return The sorted scenario ids and the baseline outcomes, indexed alike.
+   */
+  private fun loadBaseline(baselineId: Int): Pair<IntArray, BaselineOutcomes> = transaction {
+    val t = ScenarioMutantOutcomesTable
+    val rows =
+        t.select(listOf(t.scenarioConfigId, t.accidentAny, t.nLaneChanges) + measureColumns())
+            .where { t.mutantId eq baselineId }
+            .fetchSize(FETCH_SIZE)
+            .map { r ->
+              Triple(
+                  r[t.scenarioConfigId],
+                  r[t.accidentAny] to (r[t.nLaneChanges] > 0),
+                  FloatArray(OracleMeasure.entries.size) {
+                    r[OracleMeasure.entries[it].column] ?: Float.POSITIVE_INFINITY
+                  })
+            }
+            .sortedBy { it.first }
+    val n = rows.size
+    val ids = IntArray(n) { rows[it].first }
+    val values =
+        OracleMeasure.entries.associateWith { m -> FloatArray(n) { rows[it].third[m.ordinal] } }
+    ids to
+        BaselineOutcomes(
+            scenarioCount = n,
+            accident = BooleanArray(n) { rows[it].second.first },
+            laneChanged = BooleanArray(n) { rows[it].second.second },
+            values = values)
+  }
+
+  /** Streams the mutant rows of the baseline's scenarios, in chunks of scenario ids. */
+  private fun streamMutants(
+      scenarioIds: IntArray,
+      controllers: Controllers,
+      accumulator: SweepAccumulator,
+  ) {
+    val t = ScenarioMutantOutcomesTable
+    val columns = listOf(t.scenarioConfigId, t.mutantId, t.accidentAny) + measureColumns()
+    val values = FloatArray(OracleMeasure.entries.size)
+    var chunks = 0
+    val chunkList = scenarioIds.asList().chunked(CHUNK_SCENARIOS)
+    for (chunk in chunkList) {
+      transaction {
+        t.select(columns)
+            .where {
+              t.scenarioConfigId.between(chunk.first(), chunk.last()) and
+                  (t.mutantId neq controllers.baselineId)
+            }
+            .fetchSize(FETCH_SIZE)
+            .forEach { r ->
+              val s = scenarioIds.binarySearch(r[t.scenarioConfigId])
+              val row = controllers.mutantRow[r[t.mutantId]] ?: return@forEach // AiPilot
+              if (s < 0) return@forEach // no baseline row for this scenario
+              for (m in OracleMeasure.entries) {
+                values[m.ordinal] = r[m.column] ?: Float.POSITIVE_INFINITY
+              }
+              accumulator.accept(s, row, r[t.accidentAny], values)
+            }
+      }
+      if (++chunks % PROGRESS_EVERY_CHUNKS == 0) {
+        println("  $chunks / ${chunkList.size} chunks, ${accumulator.rows} mutant rows")
+      }
+    }
+  }
+
+  private const val PROGRESS_EVERY_CHUNKS = 50
+
+  private fun measureColumns(): List<Column<Float?>> = OracleMeasure.entries.map { it.column }
 
   private fun toCsv(rows: List<SweepRow>): String = buildString {
     appendLine(
@@ -404,10 +525,10 @@ object ThresholdSweep {
       val s = r.stats
       appendLine(
           listOf(
-                  r.oracle,
-                  r.side,
-                  r.mode,
-                  r.threshold,
+                  r.setting.oracle,
+                  r.setting.side,
+                  r.setting.mode,
+                  r.setting.label,
                   s.baselineViolations,
                   s.baselineViolationsWithLaneChange,
                   s.poolLoss,

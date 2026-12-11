@@ -1,0 +1,41 @@
+{
+  "oracle": "TTC",
+  "condition": {
+    "type": "full"
+  },
+  "seed": 0,
+  "features_dir": "postEvaluation/start_scenario_trees/data",
+  "outcomes_dir": "postEvaluation/mutant_failures",
+  "kills_file": "postEvaluation/oracle_violations/ttc/violations.csv",
+  "allow_incomplete": false,
+  "feature_groups": {
+    "ego": true,
+    "relative-kinematics": true,
+    "relative-time-gaps": true,
+    "raw-grid": false
+  },
+  "dedup_mutants": true,
+  "leaf_bounds": [
+    16,
+    68,
+    160,
+    512
+  ],
+  "n_trials": 200,
+  "cv_folds": 5,
+  "search": {
+    "num_leaves_min": 4,
+    "max_depth": [
+      2,
+      20
+    ],
+    "min_leaf_scenarios": [
+      20,
+      5000
+    ],
+    "min_split_gain": [
+      0.0,
+      1.0
+    ]
+  }
+}

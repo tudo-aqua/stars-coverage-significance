@@ -8,6 +8,29 @@
   change ([details](#threshold-sweep-for-the-ttc-and-tg-oracles))
 - Draw strategies: random, grouped-equal and grouped-weighted, each drawing the whole pool; how they
   work and how the code computes them exactly ([details](#draw-strategies))
+- v2 accidents are lane-change collisions that the own-lane TTC and TG do not see beforehand
+  ([details](#v2-accidents-and-the-dangerous-distance-oracles))
+
+## v2 accidents and the dangerous-distance oracles
+
+Export of 9 December 2026 (`postEvaluation/mutant_failures`, 1,171,875 scenarios × 507 mutants and the
+baseline):
+
+- G0 has 33 kill pairs, in 5 scenarios (835448, 851073, 991698, 1007323, 1085448), from 9 mutants
+  (ids 7, 8, 12, 204, 332, 334, 503, 505, 507). The baseline has no accident. A G0 tree has almost
+  nothing to learn from this.
+- Every accident happens at 1.9 s, and every run with one has exactly one ego lane change. In the same
+  runs the minimum front TG is 2.25 to 3.0 s and the minimum rear TG after the lane change is 2.91 s, far
+  above any threshold.
+- Why: `sampleEgoSurroundingDistances` ignores a vehicle that overlaps the ego longitudinally on the ego's
+  own lane. An ego that changes lanes next to a vehicle beside it therefore never shows a short own-lane
+  gap. In the tick before the change, that vehicle sits in a diagonal cell with distance 0.
+- Consequence for the dangerous-distance trees (D27): they use the own-lane columns only. A tree trained
+  on them may not point to these 5 crashes when scored on G0, which is itself a result: near-misses on
+  the ego's lane do not precede these accidents.
+- Considered and dropped: extra columns for the target-lane gap in the tick before a lane change. For
+  ordinary gaps they repeat the existing front and rear-after-lane-change columns one tick earlier.
+  Merging onto a car beside the ego is practically always a collision, which G0 already records.
 
 ## Starting Configurations
 

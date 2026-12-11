@@ -152,16 +152,18 @@ It writes `features.csv.gz` and `features.json` to `postEvaluation/start_scenari
 Then learn one tree per leaf bound (Python 3.8 or later, `pip install -r scripts/start_scenario_trees/requirements.txt`):
 
 ```bash
-python scripts/start_scenario_trees/learn_start_scenario_trees.py \
-  --uri postgresql://stars:stars@ls14-sting1.cs.tu-dortmund.de:6432/stars
+python scripts/start_scenario_trees/learn_start_scenario_trees.py
 ```
+
+The learner writes to the study database, like the Gradle tasks: PgBouncer on ls14-sting1, with the same
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` overrides. `--uri postgresql://...` replaces the
+whole connection, and `--no-db` writes only the files. It prints `Run <id> recorded` for every tree run.
 
 The settings are in `scripts/start_scenario_trees/config.full.json`. Override them with `--n-trials`,
 `--leaf-bounds` or `--set key=value` (for example `--set feature_groups.raw-grid=true`).
 `--verify-collapse 2000` first checks that the collapsed rows give the same tree as one row per pair.
-Without `--uri` nothing is written to the database. Each run also writes `tree.txt`, `tree.dot`,
-`leaf_stats.csv`, `mutants.csv`, `model.txt`, `config.json` and `run.log` to
-`postEvaluation/start_scenario_trees/run_<id>/`.
+Each run also writes `tree.txt`, `tree.dot`, `leaf_stats.csv`, `mutants.csv`, `model.txt`, `config.json`
+and `run.log` to `postEvaluation/start_scenario_trees/run_<id>/`.
 
 ## 8) Draw experiments
 
@@ -174,11 +176,17 @@ It needs the tree runs of section 7 and `accidents.csv` of section 6:
 
 Options:
 - `--treeRuns=2,3` (default: every run of `scenario_tree_runs`)
+- `--oracle=G0|TTC|TG`: without `--treeRuns`, only the runs of this oracle. A run selected this way that was
+  learned on other kill data is skipped with a warning (`WARNING: skipping run`); a run named in `--treeRuns`
+  stops the call instead.
 - `--strategies=random,grouped_equal,grouped_weighted`
 - `--repetitions` (default 100) and `--seed` (default 0)
 - `--suiteSizes` (default 1 to 2000, as in the tick-level pipeline)
 - `--threads` (default: all processors)
-- `--outputDir` and `--accidentsCsv`
+- `--outputDir`
+- `--trainKillsCsv`: the kill file the trees were learned from (default `accidents.csv`; `--accidentsCsv`
+  is the old name). All tree runs of one call must come from this file, otherwise the pool check stops.
+- `--scoreKillsCsv`: score the trees on another oracle (section 9)
 
 The repetitions run in parallel, and the results do not depend on the thread count. Per tree run,
 `postEvaluation/start_scenario_draws/run_<id>/` holds:
@@ -186,3 +194,77 @@ The repetitions run in parallel, and the results do not depend on the thread cou
 - `time_to_kill_summary.csv`, with the expectation of random drawing
 - `suite_size_curves.csv` and `suite_size_summary.csv`
 - `config.json`
+
+## 9) Dangerous distance: TTC and TG trees
+
+In addition to the accident trees, trees are learned on dangerous distances (D1, D27 in
+`docs/test-bed-plan.md`). A mutant violates the TTC oracle when its TTC to the vehicle in front, or the TTC of
+the vehicle behind after an ego lane change, falls below a threshold; the TG oracle does the same for the
+time gap. As for accidents, a kill counts only where the baseline stays above the threshold (D9).
+Everything reads the existing `scenario_mutant_outcomes`; no new simulation is needed.
+
+1. Choose the thresholds. Only the baseline decides: per value, the largest threshold it violates in at most
+   5% of the scenarios (`--maxPoolLoss`). The results go to `postEvaluation/threshold_sweep/` (`sweep.csv`,
+   `chosen.json`).
+
+   ```bash
+   ./gradlew --no-daemon runThresholdSweep
+   ```
+
+2. Export the violating (scenario, controller) rows of each oracle, the baseline included, to
+   `postEvaluation/oracle_violations/<oracle>/violations.csv` with `thresholds.json`. The defaults are
+   TTC 1.5 s, and TG 0.8 s front and 0.5 s rear (D12, D13). `--fromSweep=true` takes the values of step 1;
+   `--front=`, `--rear=` and `--rearMode=always|after_lane_change` set them by hand.
+
+   ```bash
+   ./gradlew --no-daemon exportOracleViolations --args="--oracle=ttc"
+   ./gradlew --no-daemon exportOracleViolations --args="--oracle=tg"
+   ```
+
+3. Learn the trees (section 7) with the TTC and TG configs. Note the printed run ids.
+
+   ```bash
+   python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.ttc.json
+   python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.tg.json
+   ```
+
+4. Draw (section 8), once per oracle. The first call scores the trees on their own kills and writes
+   `run_<id>/`. The second one scores the same trees on the accidents and writes `run_<id>_score_g0/`: the tree
+   gives the classes, while the pool, the D9 filter and the scoring mutants come from `accidents.csv`. This
+   answers whether drawing by dangerous distance finds the accident mutants faster than random drawing.
+
+   ```bash
+   ./gradlew --no-daemon runStartScenarioDraws --args="--treeRuns=<tg ids> --trainKillsCsv=postEvaluation/oracle_violations/tg/violations.csv"
+   ./gradlew --no-daemon runStartScenarioDraws --args="--treeRuns=<tg ids> --trainKillsCsv=postEvaluation/oracle_violations/tg/violations.csv --scoreKillsCsv=postEvaluation/mutant_failures/accidents.csv"
+   ```
+
+   Do the same for the TTC runs, and score the accident trees on the accidents as well (only
+   `--scoreKillsCsv`). All `run_<id>_score_g0/` folders then share the pool and the scoring mutants, so their
+   random curves are equal and the trees compare directly in `suite_size_summary.csv`.
+
+## 10) The whole analysis in one script
+
+Once the evaluation has written `scenario_mutant_outcomes`, `scripts/run_analysis_pipeline.sh` runs sections 6
+to 9 in order:
+1. `exportMutantFailures` and `exportStartScenarioFeatures`
+2. the threshold sweep and the TTC and TG exports
+3. one learner call per oracle (G0, TTC, TG)
+4. the draws of every tree run of each oracle in the database, on their own kills and on the accidents
+
+The draws cover the runs of earlier learner calls as well (`--oracle=`), so an earlier G0 run and the new one
+are drawn side by side. Earlier runs whose kill data no longer matches are skipped with a warning, which the
+script repeats at the end. Every call of the script learns new trees; it does not reuse earlier ones.
+
+```bash
+bash scripts/run_analysis_pipeline.sh
+```
+
+Settings, as environment variables:
+- `ORACLES`: default `"G0 TTC TG"`; `ORACLES=G0` runs only the accident analysis.
+- `FROM_SWEEP`: `true` exports with the thresholds of the sweep.
+- `PYTHON`: default `python3`.
+- `LEARNER_ARGS`: extra learner arguments, e.g. `"--n-trials 20 --leaf-bounds 16,68"` for a quick run.
+- `DRAW_ARGS`: extra draw arguments, e.g. `"--repetitions=20"`.
+
+Each step's output is also written to `postEvaluation/pipeline_logs/<time>/`, and the step times are printed
+at the end. The script stops at the first failing step.

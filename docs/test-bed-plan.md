@@ -70,6 +70,8 @@ scenarios.
 | D24 | Perception faults are systematic (every tick), not transient, so a kill stays a function of the starting scenario (D3, D9) | Till, 2026-12-03 |
 | D25 | No greedy strategy in the draw experiments; they compare random drawing with the grouped strategies | Till, 2026-12-11 |
 | D26 | Grouped-equal keeps one random class order per repetition for all rounds (not a new order per round). Same time-to-kill distribution per mutant, wider spread across repetitions; one repetition models one test campaign | Till, 2026-12-11 |
+| D27 | "Dangerous distance" (supervisor's question, 2026-12-11) means the TTC and TG oracles of D1 on the existing own-lane columns, in addition to G0, which stays as it is. Their trees are scored on their own kills (D2) and also on the G0 kills: the leaves give the classes, while the pool, the D9 filter and the scoring mutants come from G0. This tests whether a dangerous-distance tree finds the rare accident mutants faster than random drawing. Target-lane values at a lane change were considered and dropped: for ordinary gaps they repeat the existing columns, and a car beside the ego is already a G0 collision (`NOTES.md`) | Till, 2026-12-11 |
+| D28 | The TTC and TG thresholds are swept again on the v2 data (P5); the defaults stay those of D12 and D13, and every threshold remains a parameter | Till, 2026-12-11 |
 
 ### Proposed, pending confirmation with the supervisor
 
@@ -138,6 +140,14 @@ steps do not touch the tick table again.
    mutants killed in more than 90% of scenarios, and the Jaccard overlap of each kill matrix with the G0
    matrix. Write the chosen values into the run config. Implemented in `ThresholdSweep.kt` (`./gradlew runThresholdSweep`)
    (outputs `sweep.csv` and `chosen.json` under `postEvaluation/threshold_sweep/`).
+   Since 2026-12-11 the sweep reads the baseline rows first and then streams the mutant rows, so the
+   v2 table does not have to fit into memory. The TG grid now contains 0.8 s (D13). The scenarios are
+   those with a baseline row, so a partly evaluated set does not count its unevaluated scenarios as
+   violation-free.
+   `./gradlew exportOracleViolations --args="--oracle=ttc|tg"` writes the violating rows of one oracle,
+   the baseline included, to `postEvaluation/oracle_violations/<oracle>/violations.csv` with
+   `thresholds.json`. The thresholds default to D12/D13, or come from `chosen.json` with `--fromSweep=true`.
+   The file has the same key columns as `accidents.csv`, so the tree learner and the draws read either.
 3. Cleaning, per oracle: drop mutants that kill nowhere; group mutants with identical kill columns
    and keep one representative per group (record the groups). AiPilot is not a training or scoring
    mutant; keep its row as an outside check.
@@ -201,7 +211,10 @@ pairs are visible, scoring mutants, seed, thresholds, leaf bound).
   ids, git commit, timings). Follow the pattern of `decision_tree_runs`.
 
 Status (2026-12-09): implemented for oracle G0 and the condition "full" in
-`scripts/start_scenario_trees/learn_start_scenario_trees.py` (config `config.full.json`). Inputs are the
+`scripts/start_scenario_trees/learn_start_scenario_trees.py` (config `config.full.json`). Since
+2026-12-11 the learner also accepts the oracles TTC and TG (`config.full.ttc.json`, `config.full.tg.json`):
+`kills_file` names the `violations.csv` to learn from, and its `thresholds.json` is stored in the run's
+`config_json` as `oracle_thresholds`. Inputs are the
 feature export of step B and the files of `./gradlew exportMutantFailures`. Results go to
 `scenario_tree_runs`, `scenario_leaf_assignments` and `scenario_tree_run_mutants` (created by
 `exportStartScenarioFeatures`) and to `postEvaluation/start_scenario_trees/run_<id>/`.
@@ -266,6 +279,14 @@ for the tree groupings; the TSC groupings wait for the TSC classes of step B.
 - **Outputs.** Besides the two CSVs, each run gets `suite_size_summary.csv`, `time_to_kill_summary.csv`
   (with the expectation (N + 1) / (K + 1)) and `config.json`. The acceptance check of the random strategy
   is logged as the largest |z| over the scoring mutants.
+- **Cross-scoring (D27).** `--trainKillsCsv=` names the kill file the trees were learned from (the old name
+  `--accidentsCsv=` still works). `--scoreKillsCsv=` scores the same trees on another oracle. The output
+  then goes to `run_<id>_score_<oracle>/`. In that mode the pool is every leaf-assigned scenario the
+  scoring baseline does not violate. The scoring mutants are all mutants that kill there, one per distinct
+  kill set (lowest id, as `dedup_mutants` does). The weights of grouped-weighted still come from the
+  tree's own oracle, restricted to that pool. Random drawing is therefore the same for every tree scored on
+  that pool, and so is the set of scoring mutants. The pool-size and training-pair checks still compare
+  against the tree's own pool.
 
 ## 5. Experiment conditions
 

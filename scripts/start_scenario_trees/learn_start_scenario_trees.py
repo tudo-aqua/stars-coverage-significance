@@ -3,21 +3,31 @@ Decision trees on starting scenarios (docs/test-bed-plan.md, steps A.2, A.3 and 
 
 Learns one single-tree LightGBM model per leaf bound on a kill matrix of
 (starting scenario, mutant) pairs and assigns a leaf to every starting scenario. Currently
-implemented: oracle G0 (accident) and the condition "full" (train and score on all mutants, D6
-step 1, D7).
+implemented: the oracles G0 (accident), TTC and TG ("dangerous distance", D1) and the condition
+"full" (train and score on all mutants, D6 step 1, D7).
 
 Inputs (all files, no database reads):
     <features_dir>/features.csv.gz, features.json   ./gradlew exportStartScenarioFeatures
-    <outcomes_dir>/accidents.csv, controllers.csv   ./gradlew exportMutantFailures
+    <outcomes_dir>/controllers.csv                  ./gradlew exportMutantFailures
+    kills_file (scenario_config_id, controller_id per violating row, baseline included):
+        G0:      <outcomes_dir>/accidents.csv       ./gradlew exportMutantFailures (the default)
+        TTC, TG: <dir>/violations.csv               ./gradlew exportOracleViolations --args="--oracle=..."
+                 Its thresholds.json, if present, is copied into the run's config as
+                 oracle_thresholds.
 
 Outputs:
-    with --uri: one row per leaf bound in scenario_tree_runs, plus scenario_leaf_assignments and
-                scenario_tree_run_mutants (tables created by exportStartScenarioFeatures)
-    always:     <out_dir>/run_<id>/ with tree.txt, tree.dot, leaf_stats.csv, mutants.csv,
-                config.json and run.log
+    database: one row per leaf bound in scenario_tree_runs, plus scenario_leaf_assignments and
+              scenario_tree_run_mutants (tables created by exportStartScenarioFeatures); skipped
+              with --no-db
+    always:   <out_dir>/run_<id>/ with tree.txt, tree.dot, leaf_stats.csv, mutants.csv,
+              config.json and run.log
+
+Database: the study database, as for the Kotlin tools (DbBootstrap.kt): PgBouncer on
+ls14-sting1.cs.tu-dortmund.de:6432, database, user and password "stars". The environment variables
+DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD override single parts, --uri the whole URI.
 
 Usage:
-    python learn_start_scenario_trees.py --config config.full.json [--uri postgresql://...]
+    python learn_start_scenario_trees.py --config config.full.json [--no-db | --uri postgresql://...]
         [--n-trials N] [--leaf-bounds 16,68] [--set key.sub=json_value ...]
         [--verify-collapse N] [--n-jobs N]
 
@@ -55,6 +65,16 @@ import tree_report
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROLE_BASELINE = "baseline"
 ROLE_MUTANT = "mutant"
+ORACLES = ("G0", "TTC", "TG")
+
+# The study database; the same defaults and overrides as DbBootstrap.kt.
+DB_URI = "postgresql://{user}:{password}@{host}:{port}/{name}".format(
+    user=os.environ.get("DB_USER", "stars"),
+    password=os.environ.get("DB_PASSWORD", "stars"),
+    host=os.environ.get("DB_HOST", "ls14-sting1.cs.tu-dortmund.de"),
+    port=os.environ.get("DB_PORT", "6432"),
+    name=os.environ.get("DB_NAME", "stars"),
+)
 
 
 # ── Configuration ────────────────────────────────────────────────────────────────────────────────
@@ -80,8 +100,11 @@ def load_config(args: argparse.Namespace) -> dict:
         config["n_trials"] = args.n_trials
     if args.leaf_bounds:
         config["leaf_bounds"] = [int(b) for b in args.leaf_bounds.split(",")]
-    if config.get("oracle") != "G0":
-        sys.exit(f"Only the oracle G0 is implemented, not {config.get('oracle')!r}")
+    if config.get("oracle") not in ORACLES:
+        sys.exit(f"Unknown oracle {config.get('oracle')!r}; implemented are {ORACLES}")
+    if config["oracle"] != "G0" and not config.get("kills_file"):
+        sys.exit(f"Oracle {config['oracle']} needs kills_file (violations.csv of "
+                 f"./gradlew exportOracleViolations)")
     return config
 
 
@@ -108,11 +131,19 @@ def git_commit() -> Optional[str]:
 
 
 class Data:
-    """Features of every scenario plus the cleaned G0 kill matrix (steps A.2 and A.3)."""
+    """Features of every scenario plus the cleaned kill matrix of one oracle (steps A.2, A.3)."""
 
     def __init__(self, config: dict):
         features_dir = resolve(config["features_dir"])
         outcomes_dir = resolve(config["outcomes_dir"])
+        kills_file = resolve(config.get("kills_file") or str(outcomes_dir / "accidents.csv"))
+        thresholds_file = kills_file.with_name("thresholds.json")
+        if config["oracle"] != "G0" and thresholds_file.is_file():
+            with open(thresholds_file, encoding="utf-8") as f:
+                config["oracle_thresholds"] = json.load(f)
+        print(f"Oracle {config['oracle']}, kills from {kills_file}")
+        if "oracle_thresholds" in config:
+            print(f"Oracle thresholds: {json.dumps(config['oracle_thresholds']['thresholds'])}")
 
         with open(features_dir / "features.json", encoding="utf-8") as f:
             info = json.load(f)
@@ -160,7 +191,7 @@ class Data:
             sys.exit(
                 f"{incomplete.height} controllers do not have one outcome row per scenario "
                 f"({self.n_scenarios:,}), e.g. {incomplete.head(5).rows()}. Finish the evaluation "
-                f"or set allow_incomplete (missing rows then count as 'no accident')."
+                f"or set allow_incomplete (missing rows then count as 'no violation')."
             )
         self.controllers = {r["controller_id"]: r for r in controllers.to_dicts()}
         baselines = [c for c, r in self.controllers.items() if r["role"] == ROLE_BASELINE]
@@ -168,42 +199,42 @@ class Data:
             sys.exit(f"Expected exactly one baseline controller, found {baselines}")
         self.baseline_id = baselines[0]
 
-        accidents = pl.read_csv(
-            outcomes_dir / "accidents.csv",
+        violations = pl.read_csv(
+            kills_file,
             columns=["scenario_config_id", "controller_id"],
             schema_overrides={"scenario_config_id": pl.Int64, "controller_id": pl.Int64},
         )
-        index = np.searchsorted(self.scenario_ids, accidents["scenario_config_id"].to_numpy())
+        index = np.searchsorted(self.scenario_ids, violations["scenario_config_id"].to_numpy())
         known = (index < self.n_scenarios) & (
             self.scenario_ids[np.minimum(index, self.n_scenarios - 1)]
-            == accidents["scenario_config_id"].to_numpy()
+            == violations["scenario_config_id"].to_numpy()
         )
         if not known.all():
-            sys.exit(f"{int((~known).sum())} accident rows refer to scenarios without features")
-        accident_controllers = accidents["controller_id"].to_numpy()
+            sys.exit(f"{int((~known).sum())} violation rows refer to scenarios without features")
+        violation_controllers = violations["controller_id"].to_numpy()
 
-        # A.2: kill = mutant has an accident and the baseline has none in the same scenario (D9);
-        # scenarios where the baseline has an accident leave the pool.
-        baseline_rows = index[accident_controllers == self.baseline_id]
+        # A.2: kill = mutant violates the oracle and the baseline does not in the same scenario
+        # (D9); scenarios the baseline violates leave the pool.
+        baseline_rows = index[violation_controllers == self.baseline_id]
         self.valid = np.ones(self.n_scenarios, dtype=bool)
         self.valid[baseline_rows] = False
         self.baseline_violations = self.scenario_ids[np.sort(baseline_rows)]
-        print(f"Baseline accidents:      {len(baseline_rows):,} scenarios (removed from the pool)")
+        print(f"Baseline violations:     {len(baseline_rows):,} scenarios (removed from the pool)")
         print(f"Valid scenarios:         {int(self.valid.sum()):,}")
 
         mutant_ids = sorted(c for c, r in self.controllers.items() if r["role"] == ROLE_MUTANT)
         kills: Dict[int, np.ndarray] = {}
         for m in mutant_ids:
-            rows = np.unique(index[accident_controllers == m])
+            rows = np.unique(index[violation_controllers == m])
             kills[m] = rows[self.valid[rows]]
         self.kills = kills
 
-        # Baseline-accident scenarios that at least one mutant avoids (logged, as step A.2 asks).
+        # Baseline-violating scenarios that at least one mutant avoids (logged, as step A.2 asks).
         if len(baseline_rows):
-            mutant_rows = np.isin(accident_controllers, mutant_ids)
+            mutant_rows = np.isin(violation_controllers, mutant_ids)
             per_scenario = np.bincount(index[mutant_rows], minlength=self.n_scenarios)
             avoided = int((per_scenario[baseline_rows] < len(mutant_ids)).sum())
-            print(f"Baseline-accident scenarios some mutant avoids: {avoided:,}")
+            print(f"Baseline-violating scenarios some mutant avoids: {avoided:,}")
 
         # A.3: drop never-killing mutants, group identical kill columns.
         self.never_kills = [m for m in mutant_ids if len(kills[m]) == 0]
@@ -750,9 +781,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default=str(Path(__file__).with_name("config.full.json")))
-    parser.add_argument("--uri", default=None, metavar="POSTGRES_URI",
-                        help="Record the runs in the database (postgresql://user:pass@host:port/db). "
-                             "Without it only the files are written.")
+    parser.add_argument("--uri", default=DB_URI, metavar="POSTGRES_URI",
+                        help="Database to record the runs in (default: the study database, see "
+                             "above; postgresql://user:pass@host:port/db)")
+    parser.add_argument("--no-db", action="store_true",
+                        help="Write only the files, nothing to the database")
     parser.add_argument("--out-dir", default="postEvaluation/start_scenario_trees",
                         help="Folder for run_<id>/ (relative paths are relative to the repository)")
     parser.add_argument("--n-trials", type=int, default=None, help="Override config n_trials")
@@ -768,9 +801,12 @@ def main() -> None:
     parser.add_argument("--verify-only", action="store_true",
                         help="Stop after --verify-collapse")
     args = parser.parse_args()
+    if args.no_db:
+        args.uri = None
 
     config = load_config(args)
     if args.uri:
+        print(f"Database: {args.uri.rsplit('@', 1)[-1]}")
         check_tables(args.uri)
     commit = git_commit()
 
