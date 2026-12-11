@@ -20,13 +20,12 @@ package tools.aqua.stars.coverage.significance.postEvaluation.startScenarioDraws
 import java.util.SplittableRandom
 import kotlin.math.abs
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Tests for [DrawStrategies]: greedy against a hand-computed order, the randomized strategies
- * against literal implementations that build the full draw order.
+ * Tests for [DrawStrategies]: every strategy against a literal implementation that builds the full
+ * draw order.
  *
  * Pool: scenarios 1 to 20 in four classes, ids 1-6, 7-9, 10-19 and 20. Relevant scenarios 1, 2, 8,
  * 12 and 20 (relevant indices 0 to 4). Training mutants kill {1, 8}, {2} and {12}; scoring mutants
@@ -39,7 +38,6 @@ class DrawStrategiesTest {
   private val problem =
       DrawProblem(
           classSizes = classSizes,
-          poolScenarioIds = IntArray(20) { it + 1 },
           relevantScenarioIds = relevantIds,
           relevantClasses = intArrayOf(0, 0, 1, 2, 3),
           trainingKills = listOf(intArrayOf(0, 2), intArrayOf(1), intArrayOf(3)),
@@ -56,16 +54,6 @@ class DrawStrategiesTest {
           else -> 3
         }
       }
-
-  @Test
-  fun `greedy follows the hand-computed order`() {
-    // Gains 1,1,1,1 -> id 1; then id 2; then id 12 (all three killed -> reset); then id 8; the
-    // rest in id order, so 20 comes last.
-    assertContentEquals(intArrayOf(0, 1, 3, 2, 19), DrawStrategies.greedyPositions(problem))
-    assertContentEquals(
-        intArrayOf(1, 3, 20, 2),
-        DrawStrategies.timeToKill(problem, DrawStrategy.GREEDY, SplittableRandom(0)))
-  }
 
   @Test
   fun `distinct sample is distinct and in range`() {
@@ -92,6 +80,42 @@ class DrawStrategiesTest {
   fun `grouped equal matches round-robin drawing`() {
     assertClose(
         literalMeans { rng -> literalEqualOrder(rng) }, meanTimeToKill(DrawStrategy.GROUPED_EQUAL))
+  }
+
+  @Test
+  fun `grouped equal keeps one class order in every round of a repetition`() {
+    // Every scenario kills its own scoring mutant, so the positions are the whole draw order.
+    val sizes = intArrayOf(3, 1, 2, 4)
+    val classOf = sizes.withIndex().flatMap { (c, n) -> List(n) { c } }.toIntArray()
+    val everyScenario =
+        DrawProblem(
+            classSizes = sizes,
+            relevantScenarioIds = IntArray(classOf.size) { it + 1 },
+            relevantClasses = classOf,
+            trainingKills = emptyList(),
+            scoringKills = List(classOf.size) { intArrayOf(it) },
+        )
+    val rng = SplittableRandom(3)
+    val firstClasses = HashSet<Int>()
+    repeat(2_000) {
+      val positions = DrawStrategies.groupedEqualPositions(everyScenario, rng)
+      assertEquals(classOf.indices.toSet(), positions.toSet())
+      val drawnClasses = IntArray(classOf.size)
+      positions.forEachIndexed { scenario, position -> drawnClasses[position] = classOf[scenario] }
+
+      // Round 0 holds every class once and fixes the order of the repetition.
+      val classOrder = drawnClasses.take(sizes.size)
+      firstClasses += classOrder.first()
+      var start = 0
+      for (round in 0 until sizes.max()) {
+        val expected = classOrder.filter { sizes[it] > round }
+        assertEquals(
+            expected, drawnClasses.slice(start until start + expected.size), "round $round")
+        start += expected.size
+      }
+    }
+    // The order itself is random: every class leads some repetition.
+    assertEquals(sizes.indices.toSet(), firstClasses)
   }
 
   @Test
@@ -144,11 +168,10 @@ class DrawStrategiesTest {
 
   private fun literalEqualOrder(rng: java.util.Random): List<Int> {
     val members = classMembers(rng)
+    val classOrder = members.indices.shuffled(rng)
     val out = ArrayList<Int>()
     while (members.any { it.isNotEmpty() }) {
-      for (c in members.indices.filter { members[it].isNotEmpty() }.shuffled(rng)) {
-        out += members[c].removeFirst()
-      }
+      for (c in classOrder) if (members[c].isNotEmpty()) out += members[c].removeFirst()
     }
     return out
   }

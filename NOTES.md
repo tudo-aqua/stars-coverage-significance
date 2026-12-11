@@ -6,6 +6,8 @@
 - Threshold sweep: the baseline never goes below 6.5 s TTC, so the pool-loss rule cannot set the
   TTC threshold. Chosen: TTC 1.5 s, TG 0.8 s front and 0.5 s rear, rear only after an ego lane
   change ([details](#threshold-sweep-for-the-ttc-and-tg-oracles))
+- Draw strategies: random, grouped-equal and grouped-weighted, each drawing the whole pool; how they
+  work and how the code computes them exactly ([details](#draw-strategies))
 
 ## Starting Configurations
 
@@ -15,8 +17,10 @@ and at the same first tick. Values are compared exactly, without rounding. Accel
 type are not compared: the first tick's acceleration already reflects the (possibly mutated) ego's
 first decision, and the ego's type is `ego` or `mutant` depending on the run.
 
-To check this again, run the script `scripts/check_starting_scenarios.py` in the evaluation
-container on the server. This is the result from 6 November 2026:
+The check used the script `scripts/tick_evaluation/check_starting_scenarios.py`, which now lives
+only on the branch `tick-evaluation`. It reads the per-tick table `metric_failed_monitors`, which
+has since been dropped, so it cannot be rerun on the current data. This is the result from
+6 November 2026:
 
 ```
 python3 scripts/check_starting_scenarios.py
@@ -63,8 +67,7 @@ This run used the Python version of the sweep (and the SQL script for the table)
 ported to Kotlin with the same logic: `./gradlew buildScenarioMutantOutcomes --args="--scope=all"`
 and `./gradlew runThresholdSweep`. The Kotlin sweep reads the table directly instead of a Parquet
 cache. The evaluation worker now writes `scenario_mutant_outcomes` itself, so the
-`buildScenarioMutantOutcomes` task is commented out in `build.gradle.kts`; uncomment it only to
-rebuild the table from old tick data.
+`buildScenarioMutantOutcomes` task exists only on the branch `tick-evaluation`.
 
 - **Baseline:** no accidents. Its smallest front and rear TTC over all runs is 6.5 s, the value at
   tick 0 (the start gap is about 55 m in every scenario). So the baseline violates no TTC threshold
@@ -91,3 +94,140 @@ rebuild the table from old tick data.
   So 0.8 s removes 3.7% of scenarios, and anything from 0.81 s to 0.9 s removes 5.1%. With rear
   0.5 s after a lane change, TG kills 100 mutants at 0.8 s, against 76 at 0.7 s and 93 at 0.9 s
   (0.9 s removes more scenarios from the pool).
+
+## Draw strategies
+
+Steps D and E of `docs/test-bed-plan.md`, implemented in `postEvaluation/startScenarioDraws/`
+(`./gradlew runStartScenarioDraws`). Decisions: D10 (the whole pool is drawn), D25 (no greedy), D26
+(grouped-equal keeps its class order).
+
+### Terms
+
+- **Pool:** the valid scenarios of a tree run (scenarios where the baseline violates the oracle are
+  removed).
+- **Classes:** the leaves of the tree. Every pool scenario belongs to exactly one class.
+- **Training mutants** set the class weights of grouped-weighted. **Scoring mutants** are measured.
+  In the condition `full` both are the same set.
+- Every strategy draws the **whole pool**, each scenario exactly once, without replacement.
+- **Time to kill** of a scoring mutant: 1 + the position of the first drawn scenario that kills it.
+  A scenario can kill several mutants at the same draw.
+- **Suite-size curve:** number of scoring mutants with time to kill <= n, for n in 1, 5, 10, 20, 30,
+  50, 80, 100, 200, 300, 500, 800, 1000 and 2000.
+- Every strategy runs 100 **repetitions**. Repetition `k` of a strategy uses its own random stream,
+  derived from `--seed`, the strategy's fixed `seedStream` and `k`, so the results do not depend on
+  the number of threads or on which strategies run together.
+
+### Example used below
+
+Twelve scenarios in four classes, and three mutants (training = scoring):
+
+| Class | Scenarios | Kills |
+|-------|-----------|-------|
+| A | s1, s2, s3, s4 | s2 kills m1 |
+| B | s5, s6, s7 | s6 kills m2 |
+| C | s8, s9, s10 | s9 kills m2, s10 kills m3 |
+| D | s11, s12 | nothing |
+
+The **relevant** scenarios are those that kill some mutant: s2, s6, s9 and s10. A time to kill only
+depends on where these four end up; the other eight scenarios only take up places. The code
+therefore never builds the full draw order. It computes positions for the relevant scenarios only,
+from exactly the distribution the full draw would give. The unit tests in `DrawStrategiesTest`
+compare every strategy against a literal implementation that builds the full order.
+
+### Random
+
+Draws the pool in a uniformly random order.
+
+**Example.** One repetition puts s6 at position 1, s9 at 5, s2 at 8 and s10 at 11 (0-based). Then:
+
+- m1 (killed by s2): time to kill 1 + 8 = 9
+- m2 (killed by s6 and s9): 1 + min(1, 5) = 2
+- m3 (killed by s10): 1 + 11 = 12
+
+**How the code computes it.** In a uniform permutation of N scenarios, the positions of the K
+relevant scenarios are K distinct positions drawn uniformly from 0 to N - 1, in random order. The
+code draws them directly (Floyd's algorithm for K distinct values, then a shuffle) and assigns them
+to the relevant scenarios. Nothing is drawn and then checked for a hit.
+
+**Check.** The expected time to kill of a mutant with k killing scenarios is (N + 1) / (k + 1): here
+13 / 2 = 6.5 for m1 and m3, and 13 / 3 = 4.33 for m2. A unit test checks this.
+
+### Grouped, equal
+
+Round robin over the classes. Each repetition shuffles the class order **once** and keeps it for all
+rounds (D26). Each round takes one scenario from every class that still holds scenarios, in that
+order; within a class the scenario is uniform among those not drawn yet. An empty class drops out.
+
+**Example.** One repetition draws the class order C, A, D, B and these orders within the classes:
+A: s3, s2, s1, s4; B: s6, s5, s7; C: s10, s8, s9; D: s12, s11.
+
+| Round | Classes still holding scenarios | Drawn | Positions |
+|-------|---------------------------------|-------|-----------|
+| 0 | C, A, D, B | s10, s3, s12, s6 | 0 to 3 |
+| 1 | C, A, D, B | s8, s2, s11, s5 | 4 to 7 |
+| 2 | C, A, B (D is empty) | s9, s1, s7 | 8 to 10 |
+| 3 | A | s4 | 11 |
+
+Times to kill: m3 = 1 (s10), m2 = 4 (s6; s9 comes later), m1 = 6 (s2).
+
+**How the code computes it.** A scenario with rank r in its class (its place in the class's shuffled
+order) is drawn in round r. Before round r, every class has given min(size, r) scenarios. Within the
+round, the scenario's offset is the number of classes that come before its class in the class order
+and still hold scenarios (size > r). A Fenwick tree over the class order counts those, removing
+classes as they run empty. For s9 (rank 2 in C): min(4, 2) + min(3, 2) + min(3, 2) + min(2, 2) = 8
+scenarios come before round 2, and no class that is still active in round 2 precedes C, so s9 is at
+position 8.
+
+**Why one order per repetition.** A new class order in every round gives every mutant the same
+time-to-kill distribution: a mutant's time to kill is decided in the first round that holds one of
+its killing scenarios, and within one round both variants use a uniformly random order of the active
+classes. Mean and median per mutant, and the mean suite-size curve, are therefore the same. With one
+order per repetition, though, a class that comes first keeps that advantage in every round, so the
+outcomes within a repetition are correlated and the spread across repetitions is wider. One
+repetition then models one test campaign that picks an order of the leaves once and cycles through
+it.
+
+### Grouped, weighted
+
+Every draw picks a class with probability proportional to its weight, then a uniform scenario of it
+that has not been drawn yet. It is not a round robin: the same class can be picked many times in a
+row.
+
+- **Weight:** killed (scenario, training mutant) pairs in the class / class size, i.e. the average
+  number of training mutants one scenario of the class kills. It is not the share of killing
+  scenarios and can exceed 1.
+- The weight is fixed per class for the whole repetition; it is not recomputed while the class
+  empties.
+- Classes with weight 0 are never picked while a class with a positive weight still holds
+  scenarios. After that, every remaining class gets the same probability per draw (equal per
+  class, not per scenario), so that the whole pool is drawn (D10).
+
+**Example.** Weights: A = 1/4 = 0.25, B = 1/3 = 0.33, C = 2/3 = 0.67, D = 0. The first draw picks C
+with probability 0.67 / 1.25 = 53%, B with 27%, A with 20% and D never. Within the classes the orders
+are the same as above. One repetition:
+
+| Draw | Picked class | Scenario | Effect |
+|------|--------------|----------|--------|
+| 1 | C | s10 | m3 killed, time to kill 1 |
+| 2 | C | s8 | |
+| 3 | B | s6 | m2 killed, time to kill 3 |
+| 4 | C | s9 | C is empty; now A has 0.25 / 0.58 = 43%, B 57% |
+| 5 | A | s3 | |
+| 6 | B | s5 | |
+| 7 | A | s2 | m1 killed, time to kill 7 |
+
+Here all mutants are killed after seven draws. Had the draw continued, A and B would be drawn with
+their fixed weights until both are empty, and then D.
+
+**How the code computes it.** There is no closed form, so the code simulates the class picks: the
+order within every class is shuffled up front, a Fenwick tree over the weights picks a class in
+logarithmic time, and emptied classes are removed. The simulation stops as soon as every scoring
+mutant is killed, usually long before the pool is used up.
+
+### Reading the comparison
+
+Random is the baseline. If the leaves separate killing scenarios from harmless ones, grouped-weighted
+reaches many kills with far fewer draws than random. Grouped-equal shows whether spreading the draws
+over the leaves helps even without weights. The weights use only training mutants and the time to
+kill only scoring mutants, so in a train/score split the comparison measures how well a grouping
+generalizes to mutants it was not built from.

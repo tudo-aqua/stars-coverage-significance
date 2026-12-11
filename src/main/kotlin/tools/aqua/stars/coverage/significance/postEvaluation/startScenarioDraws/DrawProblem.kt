@@ -28,8 +28,6 @@ package tools.aqua.stars.coverage.significance.postEvaluation.startScenarioDraws
  * of the relevant scenarios.
  *
  * @property classSizes Pool scenarios per class; every class has at least one.
- * @property poolScenarioIds Ids of all pool scenarios, strictly ascending (greedy draws the
- *   scenarios that kill no training mutant in id order).
  * @property relevantScenarioIds Ids of the relevant scenarios, strictly ascending; a relevant
  *   scenario is addressed by its index in this array.
  * @property relevantClasses Class of each relevant scenario.
@@ -38,7 +36,6 @@ package tools.aqua.stars.coverage.significance.postEvaluation.startScenarioDraws
  */
 class DrawProblem(
     val classSizes: IntArray,
-    val poolScenarioIds: IntArray,
     val relevantScenarioIds: IntArray,
     val relevantClasses: IntArray,
     val trainingKills: List<IntArray>,
@@ -69,18 +66,11 @@ class DrawProblem(
     require(classSizes.isNotEmpty() && classSizes.all { it > 0 }) {
       "Every class needs at least one scenario"
     }
-    require(poolScenarioIds.size == poolSize) {
-      "poolScenarioIds has ${poolScenarioIds.size} ids, the classes hold $poolSize scenarios"
-    }
-    require(isStrictlyAscending(poolScenarioIds)) { "poolScenarioIds must be strictly ascending" }
     require(isStrictlyAscending(relevantScenarioIds)) {
       "relevantScenarioIds must be strictly ascending"
     }
     require(relevantClasses.size == relevantCount) { "One class per relevant scenario expected" }
     require(relevantClasses.all { it in 0 until classCount }) { "Class index out of range" }
-    require(relevantScenarioIds.all { poolScenarioIds.binarySearch(it) >= 0 }) {
-      "Every relevant scenario must be in the pool"
-    }
     require(
         (trainingKills + scoringKills).all { kills -> kills.all { it in 0 until relevantCount } }) {
           "Kill index out of range"

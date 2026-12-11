@@ -45,7 +45,7 @@ scenarios.
 | # | Decision | Agreed |
 | --- | --- | --- |
 | D1 | Three kill matrices per (starting scenario, mutant): accident (G0), TTC below threshold, TG below threshold, each "ever during the run" | Supervisor, 2026-11-17 |
-| D2 | One tree per oracle, so three trees per run; compared with the two hand-built TSCs (`tsc()` and `tscWithStaticDistances()`); greedy as upper bound | Supervisor, 2026-11-17 |
+| D2 | One tree per oracle, so three trees per run; compared with the two hand-built TSCs (`tsc()` and `tscWithStaticDistances()`); greedy as upper bound (greedy dropped, D25) | Supervisor, 2026-11-17 |
 | D3 | Leaf labels are assigned to starting scenarios only, not to ticks | Supervisor, 2026-11-17 |
 | D4 | Hyperparameters are searched again in every run, on nested splits; several upper bounds on the number of leaves are tried | Supervisor, 2026-11-17 |
 | D5 | Experiments vary the training data and the training mutants, each at random and structurally; the only structure the mutants have is the mutation operator | Supervisor, 2026-11-17 |
@@ -68,6 +68,8 @@ scenarios.
 | D22 | The rarity target is chased for G0 first; TTC and TG are recorded anyway and can get a target later | Till, 2026-12-03 |
 | D23 | Autopilot v2 is layered (perception, planner, supervisor, unmutated actuator) with disjoint inputs for planner and supervisor; see `docs/v2-scenarios-and-mutants-plan.md` section 9 | Till, 2026-12-03 |
 | D24 | Perception faults are systematic (every tick), not transient, so a kill stays a function of the starting scenario (D3, D9) | Till, 2026-12-03 |
+| D25 | No greedy strategy in the draw experiments; they compare random drawing with the grouped strategies | Till, 2026-12-11 |
+| D26 | Grouped-equal keeps one random class order per repetition for all rounds (not a new order per round). Same time-to-kill distribution per mutant, wider spread across repetitions; one repetition models one test campaign | Till, 2026-12-11 |
 
 ### Proposed, pending confirmation with the supervisor
 
@@ -220,8 +222,7 @@ whole pool in the strategy's order.
 | Strategy | Order |
 | --- | --- |
 | Random | Uniform permutation |
-| Greedy | Deterministic: repeatedly take the scenario killing most **training** mutants not yet killed; when all are killed, reset and continue; ties by scenario id |
-| Grouped, equal | Cycle over the classes (random class order per round), uniform scenario within the class, without replacement |
+| Grouped, equal | Cycle over the classes in one random class order per repetition (D26), uniform scenario within the class, without replacement |
 | Grouped, weighted | Pick a class with probability proportional to its kill rate on the **training** mutants, uniform within the class, without replacement. Unlike the tick-level code, once all positive-weight classes are empty, continue with the remaining classes uniformly, so that every scenario is drawn (D10) |
 
 Groupings: project TSC, static-distance TSC, and each tree (oracle x leaf bound).
@@ -234,7 +235,7 @@ Measures per scoring mutant and repetition:
 - Suite size curve = number of scoring mutants with time to kill <= n, for n in
   `NEXT_TICK_SUITE_SIZES`.
 
-Report median and spread over the 100 repetitions (greedy has one order). Acceptance: for the random
+Report median and spread over the 100 repetitions. Acceptance: for the random
 strategy the mean time to kill of each mutant matches (N + 1) / (K + 1), with N valid scenarios and
 K killing scenarios, within sampling error.
 
@@ -251,13 +252,12 @@ for the tree groupings; the TSC groupings wait for the TSC classes of step B.
 - **Exact, without the full order.** The full draw order is never built; only the positions of the
   scenarios that kill some mutant are computed:
   - Random draws those positions as distinct uniform positions.
-  - Grouped-equal draws each scenario's rank in its class, which fixes its round, plus the position of
-    its class among the classes still active in that round.
+  - Grouped-equal draws each scenario's rank in its class, which fixes its round, and one class order
+    per repetition; within a round, a scenario's offset is the number of still active classes ahead of
+    its class in that order.
   - Grouped-weighted simulates the class sequence until every scoring mutant is killed.
-  - Greedy is a lazy greedy over the scenarios that kill a training mutant, followed by the rest in id
-    order.
 
-  Unit tests compare each randomized strategy against a literal implementation that builds the full order.
+  Unit tests compare each strategy against a literal implementation that builds the full order.
 - **Grouped-weighted after the positive classes run empty.** "Continue with the remaining classes
   uniformly" is implemented as equal weight per remaining class (not per scenario).
 - **Parallel and reproducible.** Every (tree run, strategy, repetition) is a task on a thread pool
@@ -294,8 +294,8 @@ run replaces this estimate with measured times.
 
 ## 6. Rules for implementers
 
-- The scoring mutants of a condition must never influence the tree, its hyperparameters, the greedy
-  order or the class weights. The full run is the only deliberate exception.
+- The scoring mutants of a condition must never influence the tree, its hyperparameters or the class
+  weights. The full run is the only deliberate exception.
 - Do not label ticks, and do not use the six other monitors or the neighbouring-lane values in an
   oracle.
 - Keep thresholds, leaf bounds, shares, seeds and the rear-vehicle mode in a config file; write the

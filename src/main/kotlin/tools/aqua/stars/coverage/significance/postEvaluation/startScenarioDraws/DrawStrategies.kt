@@ -17,7 +17,6 @@
 
 package tools.aqua.stars.coverage.significance.postEvaluation.startScenarioDraws
 
-import java.util.PriorityQueue
 import java.util.SplittableRandom
 
 /**
@@ -25,31 +24,26 @@ import java.util.SplittableRandom
  * each scenario exactly once.
  *
  * @property label Name in the output files.
- * @property randomized Whether repetitions differ; [GREEDY] has a single order.
+ * @property seedStream Number of the strategy's random stream in the repetition seeds. Fixed per
+ *   strategy (the former enum ordinals), so that removing a strategy does not change the draws of
+ *   the others.
  */
-enum class DrawStrategy(val label: String, val randomized: Boolean) {
+enum class DrawStrategy(val label: String, val seedStream: Int) {
   /** Uniform permutation of the pool. */
-  RANDOM("random", true),
+  RANDOM("random", 0),
 
   /**
-   * Repeatedly the scenario that kills the most training mutants not killed yet; once they are all
-   * killed (or no remaining scenario adds a kill), start again. Ties by scenario id; the scenarios
-   * that kill no training mutant follow in id order.
+   * Rounds over the classes in one random class order per repetition, the same in every round; one
+   * uniformly drawn scenario per class and round, without replacement. An empty class drops out.
    */
-  GREEDY("greedy", false),
-
-  /**
-   * Rounds over the classes, in a new random class order each round; one uniformly drawn scenario
-   * per class and round, without replacement. An empty class drops out.
-   */
-  GROUPED_EQUAL("grouped_equal", true),
+  GROUPED_EQUAL("grouped_equal", 2),
 
   /**
    * Each draw picks a class with probability proportional to its kill rate on the training mutants,
    * then a uniform scenario of it, without replacement. Once every class with a positive kill rate
    * is empty, every remaining class gets the same weight, so that the whole pool is drawn (D10).
    */
-  GROUPED_WEIGHTED("grouped_weighted", true);
+  GROUPED_WEIGHTED("grouped_weighted", 3);
 
   /** Holds [byLabel]. */
   companion object {
@@ -71,8 +65,7 @@ enum class DrawStrategy(val label: String, val randomized: Boolean) {
  *
  * None of the strategies builds the full draw order. Random and grouped-equal draw the positions of
  * the relevant scenarios directly from their exact distribution, grouped-weighted simulates the
- * class sequence only until every scoring mutant is killed, and greedy orders only the scenarios
- * that kill a training mutant.
+ * class sequence only until every scoring mutant is killed.
  */
 object DrawStrategies {
 
@@ -81,13 +74,12 @@ object DrawStrategies {
    *
    * @param problem The experiment.
    * @param strategy The strategy.
-   * @param rng Random source of this repetition (unused by [DrawStrategy.GREEDY]).
+   * @param rng Random source of this repetition.
    * @return 1-based times to kill.
    */
   fun timeToKill(problem: DrawProblem, strategy: DrawStrategy, rng: SplittableRandom): IntArray =
       when (strategy) {
         DrawStrategy.RANDOM -> fromPositions(problem, randomPositions(problem, rng))
-        DrawStrategy.GREEDY -> fromPositions(problem, greedyPositions(problem))
         DrawStrategy.GROUPED_EQUAL -> fromPositions(problem, groupedEqualPositions(problem, rng))
         DrawStrategy.GROUPED_WEIGHTED -> groupedWeightedTimeToKill(problem, rng)
       }
@@ -126,32 +118,38 @@ object DrawStrategies {
   /**
    * 0-based position of every relevant scenario under [DrawStrategy.GROUPED_EQUAL].
    *
-   * A scenario with rank `r` in its class (a uniform permutation of the class) is drawn in round
-   * `r`. Before that round, `sum over classes of min(size, r)` scenarios have been drawn; within
-   * the round, its class takes a uniform position among the classes with more than `r` scenarios,
-   * the same random order for every scenario of that round.
+   * The repetition draws one class order. A scenario with rank `r` in its class (a uniform
+   * permutation of the class) is drawn in round `r`. Before that round, `sum over classes of
+   * min(size, r)` scenarios have been drawn; within the round, its offset is the number of classes
+   * that come before its class in the class order and still hold scenarios, i.e. have more than
+   * `r`.
    */
   internal fun groupedEqualPositions(problem: DrawProblem, rng: SplittableRandom): IntArray {
     val ranks = ranksInClasses(problem, rng)
-    val sortedSizes = problem.classSizes.sortedArray()
-    val prefix = LongArray(sortedSizes.size + 1)
-    for (i in sortedSizes.indices) prefix[i + 1] = prefix[i] + sortedSizes[i]
-    val classCount = sortedSizes.size
+    val classCount = problem.classCount
+    val classOrder = IntArray(classCount) { it }
+    shuffle(classOrder, rng)
+    val slotOf = IntArray(classCount)
+    classOrder.forEachIndexed { slot, c -> slotOf[c] = slot }
+
+    // Classes by size, so that the classes emptied before a round form a prefix.
+    val bySize = (0 until classCount).sortedBy { problem.classSizes[it] }
+    val prefix = LongArray(classCount + 1)
+    for (i in bySize.indices) prefix[i + 1] = prefix[i] + problem.classSizes[bySize[i]]
+    val active = ActiveSlots(classCount)
+    var emptied = 0
 
     val positions = IntArray(problem.relevantCount)
-    val byRank = (0 until problem.relevantCount).sortedBy { ranks[it] }
-    var start = 0
-    while (start < byRank.size) {
-      val rank = ranks[byRank[start]]
-      var end = start
-      while (end < byRank.size && ranks[byRank[end]] == rank) end++
-      // Classes with at most `rank` scenarios are empty in this round.
-      val smallClasses = countAtMost(sortedSizes, rank)
-      val drawnBefore = prefix[smallClasses] + rank.toLong() * (classCount - smallClasses)
-      // Scenarios of one round lie in different classes (ranks are distinct within a class).
-      val offsets = distinctSample(classCount - smallClasses, end - start, rng)
-      for (i in start until end) positions[byRank[i]] = (drawnBefore + offsets[i - start]).toInt()
-      start = end
+    for (relevant in (0 until problem.relevantCount).sortedBy { ranks[it] }) {
+      val round = ranks[relevant]
+      // Classes with at most `round` scenarios are empty from this round on.
+      while (emptied < classCount && problem.classSizes[bySize[emptied]] <= round) {
+        active.remove(slotOf[bySize[emptied]])
+        emptied++
+      }
+      val drawnBefore = prefix[emptied] + round.toLong() * (classCount - emptied)
+      val offset = active.countBefore(slotOf[problem.relevantClasses[relevant]])
+      positions[relevant] = (drawnBefore + offset).toInt()
     }
     return positions
   }
@@ -204,74 +202,6 @@ object DrawStrategies {
     return timeToKill
   }
 
-  /** 0-based position of every relevant scenario under [DrawStrategy.GREEDY] (lazy greedy). */
-  internal fun greedyPositions(problem: DrawProblem): IntArray {
-    val trainingCount = problem.trainingKills.size
-    val byRelevant = problem.trainingMutantsByRelevant
-    val positions = IntArray(problem.relevantCount) { -1 }
-    val killed = BooleanArray(trainingCount)
-    var killedCount = 0
-    val candidates = (0 until problem.relevantCount).filter { byRelevant[it].isNotEmpty() }
-    val taken = BooleanArray(problem.relevantCount)
-
-    fun gain(relevant: Int): Int = byRelevant[relevant].count { !killed[it] }
-
-    // Highest gain first, then the smallest scenario id (= smallest relevant index).
-    val heap =
-        PriorityQueue<IntArray>(
-            maxOf(1, candidates.size), compareByDescending<IntArray> { it[0] }.thenBy { it[1] })
-    fun rebuild() {
-      heap.clear()
-      for (r in candidates) if (!taken[r]) heap += intArrayOf(gain(r), r)
-    }
-    fun reset() {
-      killed.fill(false)
-      killedCount = 0
-      rebuild()
-    }
-
-    rebuild()
-    var position = 0
-    while (heap.isNotEmpty()) {
-      val top = heap.poll()
-      val current = gain(top[1])
-      when {
-        current != top[0] -> heap += intArrayOf(current, top[1]) // stale gain, look again
-        current == 0 -> {
-          // No remaining scenario kills an unkilled mutant: start a new round.
-          heap += top
-          reset()
-        }
-        else -> {
-          taken[top[1]] = true
-          positions[top[1]] = position++
-          for (m in byRelevant[top[1]]) {
-            if (!killed[m]) {
-              killed[m] = true
-              killedCount++
-            }
-          }
-          if (killedCount == trainingCount) reset()
-        }
-      }
-    }
-
-    // Everything else follows in id order.
-    val prefixIds =
-        (0 until problem.relevantCount)
-            .filter { taken[it] }
-            .map { problem.relevantScenarioIds[it] }
-            .sorted()
-            .toIntArray()
-    for (r in 0 until problem.relevantCount) {
-      if (positions[r] >= 0) continue
-      val id = problem.relevantScenarioIds[r]
-      val poolRank = problem.poolScenarioIds.binarySearch(id)
-      positions[r] = position + poolRank - countBelow(prefixIds, id)
-    }
-    return positions
-  }
-
   /** 1 + the smallest position of each scoring mutant's killing scenarios. */
   private fun fromPositions(problem: DrawProblem, positions: IntArray): IntArray =
       IntArray(problem.scoringKills.size) { m ->
@@ -297,19 +227,38 @@ object DrawStrategies {
     }
   }
 
-  /** Number of entries of the ascending [sorted] that are at most [value]. */
-  private fun countAtMost(sorted: IntArray, value: Int): Int {
-    var lo = 0
-    var hi = sorted.size
-    while (lo < hi) {
-      val mid = (lo + hi) ushr 1
-      if (sorted[mid] <= value) lo = mid + 1 else hi = mid
-    }
-    return lo
-  }
+  /** Slots of a class order whose classes still hold scenarios (Fenwick tree of counts). */
+  private class ActiveSlots(size: Int) {
+    private val tree = IntArray(size + 1)
 
-  /** Number of entries of the ascending [sorted] that are below [value]. */
-  private fun countBelow(sorted: IntArray, value: Int): Int = countAtMost(sorted, value - 1)
+    init {
+      for (i in 1..size) {
+        tree[i]++
+        val parent = i + (i and -i)
+        if (parent <= size) tree[parent] += tree[i]
+      }
+    }
+
+    /** Marks the class at [slot] as empty. */
+    fun remove(slot: Int) {
+      var i = slot + 1
+      while (i < tree.size) {
+        tree[i]--
+        i += i and -i
+      }
+    }
+
+    /** Number of active slots before [slot]. */
+    fun countBefore(slot: Int): Int {
+      var i = slot
+      var count = 0
+      while (i > 0) {
+        count += tree[i]
+        i -= i and -i
+      }
+      return count
+    }
+  }
 
   /** Picks a class with probability proportional to its weight (Fenwick tree of weights). */
   private class FenwickSampler(weights: DoubleArray) {

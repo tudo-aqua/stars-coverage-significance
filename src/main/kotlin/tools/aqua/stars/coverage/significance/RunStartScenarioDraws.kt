@@ -29,10 +29,10 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
  * The database connection comes from the usual `DB_HOST`, `DB_PORT`, ... environment variables.
  *
  * @param args `--treeRuns=<id,id,...>` (default: all runs of `scenario_tree_runs`),
- *   `--strategies=<random,greedy,grouped_equal,grouped_weighted>` (default: all),
- *   `--repetitions=<n>` (default 100), `--seed=<n>` (default 0), `--suiteSizes=<n,n,...>` (default
- *   the suite sizes of the tick-level pipeline), `--threads=<n>` (default: all processors),
- *   `--outputDir=<dir>` and `--accidentsCsv=<file>`.
+ *   `--strategies=<random,grouped_equal,grouped_weighted>` (default: all), `--repetitions=<n>`
+ *   (default 100), `--seed=<n>` (default 0), `--suiteSizes=<n,n,...>` (default the suite sizes of
+ *   the tick-level pipeline), `--threads=<n>` (default: all processors), `--outputDir=<dir>` and
+ *   `--accidentsCsv=<file>`.
  */
 fun main(args: Array<String>) {
   DbBootstrap.connect()

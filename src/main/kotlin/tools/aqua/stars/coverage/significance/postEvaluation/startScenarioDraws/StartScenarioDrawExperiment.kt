@@ -42,7 +42,7 @@ import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunsTable
  *
  * @property treeRunIds Runs of `scenario_tree_runs` to evaluate; `null` for all of them.
  * @property strategies Strategies to run.
- * @property repetitions Repetitions of every randomized strategy (D10).
+ * @property repetitions Repetitions of every strategy (D10).
  * @property seed Base seed. Repetition `k` of a strategy uses the same random stream in every tree
  *   run and with any number of threads.
  * @property suiteSizes Suite sizes at which the curves are read (D10).
@@ -75,7 +75,7 @@ data class DrawSettings(
  * @property scoringMutants Scoring mutants of the tree run that kill in the pool.
  * @property relevantScenarios Pool scenarios that kill a training or scoring mutant.
  * @property strategies Strategies run.
- * @property repetitions Repetitions of every randomized strategy.
+ * @property repetitions Repetitions of every strategy.
  * @property seed Base seed.
  * @property suiteSizes Suite sizes of the curves.
  * @property threads Worker threads.
@@ -134,7 +134,7 @@ object StartScenarioDrawExperiment {
   /** Default kill data. */
   const val DEFAULT_ACCIDENTS_CSV: String = "postEvaluation/mutant_failures/accidents.csv"
 
-  /** Default repetitions of every randomized strategy (D10). */
+  /** Default repetitions of every strategy (D10). */
   const val DEFAULT_REPETITIONS: Int = 100
 
   /** Default suite sizes at which the curves are read (D10). */
@@ -206,9 +206,8 @@ object StartScenarioDrawExperiment {
           runs
               .flatMap { run -> settings.strategies.map { run to it } }
               .associate { (run, strategy) ->
-                val reps = if (strategy.randomized) settings.repetitions else 1
                 (run.info.treeRunId to strategy) to
-                    (0 until reps).map { rep ->
+                    (0 until settings.repetitions).map { rep ->
                       executor.submit(
                           Callable {
                             DrawStrategies.timeToKill(
@@ -238,7 +237,9 @@ object StartScenarioDrawExperiment {
   /** Seed of one repetition of one strategy (SplitMix64 finalizer over the inputs). */
   private fun seedOf(settings: DrawSettings, strategy: DrawStrategy, repetition: Int): Long {
     var z =
-        settings.seed * -0x61c8864680b583ebL + strategy.ordinal * 0x632BE59BD9B4E019L + repetition
+        settings.seed * -0x61c8864680b583ebL +
+            strategy.seedStream * 0x632BE59BD9B4E019L +
+            repetition
     z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
     z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
     return z xor (z ushr 31)
@@ -289,7 +290,7 @@ object StartScenarioDrawExperiment {
     val relevantIndex = relevantIds.withIndex().associate { it.value to it.index }
 
     // Stream the leaves: class sizes over the pool, the class of every relevant scenario.
-    val poolIds = ArrayList<Int>()
+    var poolSize = 0
     val leafCounts = HashMap<Int, Int>()
     val relevantLeaf = IntArray(relevantIds.size) { -1 }
     var lastId = Int.MIN_VALUE
@@ -305,7 +306,7 @@ object StartScenarioDrawExperiment {
       if (page.isEmpty()) break
       for ((scenario, leaf) in page) {
         if (scenario in excluded) continue
-        poolIds += scenario
+        poolSize++
         leafCounts.merge(leaf, 1, Int::plus)
         relevantIndex[scenario]?.let { relevantLeaf[it] = leaf }
       }
@@ -314,8 +315,8 @@ object StartScenarioDrawExperiment {
     check(relevantLeaf.all { it >= 0 }) {
       "Run $runId: some killing scenarios have no leaf assignment"
     }
-    check(poolIds.size == runRow[ScenarioTreeRunsTable.nValidScenarios]) {
-      "Run $runId: the pool has ${poolIds.size} scenarios, the tree run had " +
+    check(poolSize == runRow[ScenarioTreeRunsTable.nValidScenarios]) {
+      "Run $runId: the pool has $poolSize scenarios, the tree run had " +
           "${runRow[ScenarioTreeRunsTable.nValidScenarios]}; ${settings.accidentsCsv} or the " +
           "scenarios changed since the tree was learned"
     }
@@ -337,7 +338,6 @@ object StartScenarioDrawExperiment {
     val problem =
         DrawProblem(
             classSizes = IntArray(leaves.size) { leafCounts.getValue(leaves[it]) },
-            poolScenarioIds = poolIds.toIntArray(),
             relevantScenarioIds = relevantIds,
             relevantClasses = IntArray(relevantIds.size) { classOf.getValue(relevantLeaf[it]) },
             trainingKills = training.map { killIndices(it) },

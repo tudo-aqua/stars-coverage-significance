@@ -165,7 +165,7 @@ Without `--uri` nothing is written to the database. Each run also writes `tree.t
 
 ## 8) Draw experiments
 
-Compare random drawing, greedy drawing and drawing by tree leaf (`docs/test-bed-plan.md`, steps D and E).
+Compare random drawing with drawing by tree leaf (`docs/test-bed-plan.md`, steps D and E).
 It needs the tree runs of section 7 and `accidents.csv` of section 6:
 
 ```bash
@@ -174,7 +174,7 @@ It needs the tree runs of section 7 and `accidents.csv` of section 6:
 
 Options:
 - `--treeRuns=2,3` (default: every run of `scenario_tree_runs`)
-- `--strategies=random,greedy,grouped_equal,grouped_weighted`
+- `--strategies=random,grouped_equal,grouped_weighted`
 - `--repetitions` (default 100) and `--seed` (default 0)
 - `--suiteSizes` (default 1 to 2000, as in the tick-level pipeline)
 - `--threads` (default: all processors)
