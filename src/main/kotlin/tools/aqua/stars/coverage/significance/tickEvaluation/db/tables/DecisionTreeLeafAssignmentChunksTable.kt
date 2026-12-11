@@ -20,7 +20,6 @@ package tools.aqua.stars.coverage.significance.tickEvaluation.db.tables
 import org.jetbrains.exposed.sql.ReferenceOption
 import org.jetbrains.exposed.sql.ShortColumnType
 import org.jetbrains.exposed.sql.Table
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
 
 /**
  * Number of consecutive [MetricFailedMonitorsTable] ids covered by one

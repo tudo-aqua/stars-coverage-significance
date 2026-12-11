@@ -34,7 +34,6 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.core.tsc.TSC
 import tools.aqua.stars.coverage.significance.db.hexBytea
 import tools.aqua.stars.coverage.significance.db.repositories.TSCsRepository
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
 import tools.aqua.stars.coverage.significance.db.tables.EvaluationRunsTable
 import tools.aqua.stars.coverage.significance.db.tables.MutantsTable
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioStartingConfigurationTable

@@ -24,6 +24,10 @@ import tools.aqua.stars.coverage.significance.db.DbBootstrap
  * Materialized-view bootstrap for the relocated old tick-level pipeline (every view here is built
  * `FROM metric_failed_monitors`) — split out of [DbBootstrap] since these views are no longer part
  * of the active pipeline's schema. Callable by hand after [DbBootstrap.connect].
+ *
+ * The old pipeline's tables (`decision_tree_runs`, `decision_tree_mutant_splits`,
+ * `decision_tree_leaf_assignment_chunks`) are not created by [DbBootstrap] either:
+ * `scripts/tick_evaluation/decision_tree_g0.py` creates them itself.
  */
 object TickEvaluationDbBootstrap {
 

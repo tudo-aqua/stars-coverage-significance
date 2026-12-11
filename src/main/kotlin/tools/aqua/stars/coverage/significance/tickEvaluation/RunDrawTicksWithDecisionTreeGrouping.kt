@@ -19,8 +19,8 @@ package tools.aqua.stars.coverage.significance.tickEvaluation
 
 import org.jetbrains.exposed.dao.id.EntityID
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
-import tools.aqua.stars.coverage.significance.db.repositories.DecisionTreeRunsRepository
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.repositories.DecisionTreeRunsRepository
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeRunsTable
 import tools.aqua.stars.coverage.significance.tickEvaluation.postEvaluation.DrawTicksWithDecisionTreeGroupingPostEvaluation
 
 /**

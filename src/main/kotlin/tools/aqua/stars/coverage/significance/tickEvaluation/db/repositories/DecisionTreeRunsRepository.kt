@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package tools.aqua.stars.coverage.significance.db.repositories
+package tools.aqua.stars.coverage.significance.tickEvaluation.db.repositories
 
 import org.jetbrains.exposed.dao.id.EntityID
 import org.jetbrains.exposed.sql.ResultRow
@@ -23,10 +23,10 @@ import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
-import tools.aqua.stars.coverage.significance.db.dataclasses.DecisionTreeMutantSplitEntry
-import tools.aqua.stars.coverage.significance.db.dataclasses.DecisionTreeRunEntry
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeMutantSplitsTable
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.dataclasses.DecisionTreeMutantSplitEntry
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.dataclasses.DecisionTreeRunEntry
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeMutantSplitsTable
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeRunsTable
 
 /** Repository for querying [DecisionTreeRunsTable] and [DecisionTreeMutantSplitsTable]. */
 object DecisionTreeRunsRepository {

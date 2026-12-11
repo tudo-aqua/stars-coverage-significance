@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package tools.aqua.stars.coverage.significance.db.tables
+package tools.aqua.stars.coverage.significance.tickEvaluation.db.tables
 
 import org.jetbrains.exposed.sql.ReferenceOption
 import org.jetbrains.exposed.sql.Table
@@ -28,7 +28,8 @@ import org.jetbrains.exposed.sql.Table
  * mutant appears exactly once per run.
  *
  * @property runId Reference to the [DecisionTreeRunsTable] entry this split belongs to.
- * @property mutantId ID of the mutant from [MutantsTable].
+ * @property mutantId ID of the mutant from
+ *   [tools.aqua.stars.coverage.significance.db.tables.MutantsTable].
  * @property trainedOn `true` if this mutant was used for training, `false` for test-set mutants.
  */
 object DecisionTreeMutantSplitsTable : Table("decision_tree_mutant_splits") {

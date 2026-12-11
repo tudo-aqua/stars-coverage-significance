@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package tools.aqua.stars.coverage.significance.db.dataclasses
+package tools.aqua.stars.coverage.significance.tickEvaluation.db.dataclasses
 
 import java.time.Instant
 import kotlinx.serialization.Serializable

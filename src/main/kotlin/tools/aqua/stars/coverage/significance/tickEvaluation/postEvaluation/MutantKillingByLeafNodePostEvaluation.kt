@@ -27,8 +27,8 @@ import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.selectAll
 import tools.aqua.stars.coverage.significance.POST_EVALUATION_BASE_DIR
 import tools.aqua.stars.coverage.significance.db.db
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
 import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeLeafAssignmentsTable
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeRunsTable
 import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.MetricFailedMonitorsTable
 
 /**

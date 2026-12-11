@@ -15,17 +15,17 @@
  * limitations under the License.
  */
 
-package tools.aqua.stars.coverage.significance.db.dataclasses
+package tools.aqua.stars.coverage.significance.tickEvaluation.db.dataclasses
 
 /**
- * Data class representing a row in the `decision_tree_leaf_assignments` table.
+ * Data class representing a row in the `decision_tree_mutant_splits` table.
  *
- * @property runId Unique identifier of the decision tree run this assignment belongs to.
- * @property metricFailedMonitorId Unique identifier of the annotated metric entry.
- * @property leafNodeId Leaf node index assigned by the decision tree classifier for this row.
+ * @property runId Unique identifier of the decision tree run this split belongs to.
+ * @property mutantId Unique identifier of the mutant.
+ * @property trainedOn `true` if this mutant was used for training, `false` for test-set mutants.
  */
-data class DecisionTreeLeafAssignmentEntry(
+data class DecisionTreeMutantSplitEntry(
     val runId: Int,
-    val metricFailedMonitorId: Long,
-    val leafNodeId: Int,
+    val mutantId: Int,
+    val trainedOn: Boolean,
 )

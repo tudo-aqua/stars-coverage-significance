@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package tools.aqua.stars.coverage.significance.db.tables
+package tools.aqua.stars.coverage.significance.tickEvaluation.db.tables
 
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.and
@@ -72,7 +72,7 @@ object DtLeafMutantTickCountsView : Table("dt_leaf_mutant_tick_counts") {
   /** Decision-tree leaf node. */
   val leafNodeId = integer("leaf_node_id")
 
-  /** Foreign key to [MutantsTable]. */
+  /** Foreign key to [tools.aqua.stars.coverage.significance.db.tables.MutantsTable]. */
   val mutantId = integer("mutant_id")
 
   /** Number of this mutant's ticks in this leaf. */

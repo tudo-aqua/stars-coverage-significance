@@ -18,7 +18,6 @@
 package tools.aqua.stars.coverage.significance.tickEvaluation.db.tables
 
 import org.jetbrains.exposed.sql.Table
-import tools.aqua.stars.coverage.significance.db.tables.DecisionTreeRunsTable
 
 /**
  * Exposed mapping for the `decision_tree_leaf_assignments` view: the leaf node assignment of each

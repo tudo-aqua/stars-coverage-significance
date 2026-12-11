@@ -21,7 +21,7 @@ import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
-import tools.aqua.stars.coverage.significance.db.dataclasses.DecisionTreeLeafAssignmentEntry
+import tools.aqua.stars.coverage.significance.tickEvaluation.db.dataclasses.DecisionTreeLeafAssignmentEntry
 import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeLeafAssignmentChunksTable
 import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.DecisionTreeLeafAssignmentsTable
 import tools.aqua.stars.coverage.significance.tickEvaluation.db.tables.LEAF_ASSIGNMENT_CHUNK_SIZE
