@@ -260,11 +260,20 @@ bash scripts/run_analysis_pipeline.sh
 ```
 
 Settings, as environment variables:
-- `ORACLES`: default `"G0 TTC TG"`; `ORACLES=G0` runs only the accident analysis.
+- `ORACLES`: oracles to draw, default `"G0 TTC TG"`; `ORACLES=G0` runs only the accident analysis.
+- `LEARN_ORACLES`: oracles to learn new trees for, default `$ORACLES`; `LEARN_ORACLES=""` only draws the
+  tree runs already in the database.
+- `SKIP_EXPORTS`: `true` skips the exports, the sweep and the violation exports and reuses their files.
 - `FROM_SWEEP`: `true` exports with the thresholds of the sweep.
 - `PYTHON`: default `python3`.
 - `LEARNER_ARGS`: extra learner arguments, e.g. `"--n-trials 20 --leaf-bounds 16,68"` for a quick run.
 - `DRAW_ARGS`: extra draw arguments, e.g. `"--repetitions=20"`.
 
-Each step's output is also written to `postEvaluation/pipeline_logs/<time>/`, and the step times are printed
-at the end. The script stops at the first failing step.
+Each step's output is also written to `postEvaluation/pipeline_logs/<time>/`; the step times and all warnings
+are printed at the end. An oracle that no mutant violates is skipped with a warning (the learner exits with 3
+and learns nothing; its draws find no tree run). Any other failing step stops the script. To resume after
+that, skip what has finished, e.g. after a failed TG learner:
+
+```bash
+SKIP_EXPORTS=true LEARN_ORACLES=TG bash scripts/run_analysis_pipeline.sh
+```

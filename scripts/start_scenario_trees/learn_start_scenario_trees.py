@@ -26,6 +26,8 @@ Database: the study database, as for the Kotlin tools (DbBootstrap.kt): PgBounce
 ls14-sting1.cs.tu-dortmund.de:6432, database, user and password "stars". The environment variables
 DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD override single parts, --uri the whole URI.
 
+Exit codes: 0 done, 3 (EXIT_NOTHING_TO_LEARN) no training mutant has a kill, 1 any other error.
+
 Usage:
     python learn_start_scenario_trees.py --config config.full.json [--no-db | --uri postgresql://...]
         [--n-trials N] [--leaf-bounds 16,68] [--set key.sub=json_value ...]
@@ -66,6 +68,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 ROLE_BASELINE = "baseline"
 ROLE_MUTANT = "mutant"
 ORACLES = ("G0", "TTC", "TG")
+
+# Exit code when no training mutant has a kill (e.g. an oracle no run violates): nothing is
+# learned or written. run_analysis_pipeline.sh skips that oracle on this code; every other error
+# exits with 1.
+EXIT_NOTHING_TO_LEARN = 3
 
 # The study database; the same defaults and overrides as DbBootstrap.kt.
 DB_URI = "postgresql://{user}:{password}@{host}:{port}/{name}".format(
@@ -819,7 +826,8 @@ def main() -> None:
         print(f"Condition {config['condition']['type']}: {len(train)} training mutant(s) "
               f"{train}, {len(score)} scoring mutant(s)")
         if not train:
-            sys.exit("No training mutant kills anywhere; there is nothing to learn.")
+            print("No training mutant kills anywhere; there is nothing to learn.", file=sys.stderr)
+            sys.exit(EXIT_NOTHING_TO_LEARN)
         X_valid = data.X[data.valid]
         X2 = np.concatenate([X_valid, X_valid])
         del X_valid

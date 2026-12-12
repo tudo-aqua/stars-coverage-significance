@@ -42,7 +42,8 @@ import tools.aqua.stars.coverage.significance.db.tables.ScenarioTreeRunsTable
  *
  * @property treeRunIds Runs of `scenario_tree_runs` to evaluate; `null` for all of them (of
  *   [oracle], if set). A run given here must match the kill data; a run found by the selection is
- *   skipped with a warning when it does not (it was learned on other data).
+ *   skipped with a warning when it does not (it was learned on other data). A selection without any
+ *   run only warns.
  * @property oracle Without [treeRunIds], evaluate only the runs of this oracle (`G0`, `TTC`, `TG`);
  *   `null` for every run.
  * @property strategies Strategies to run.
@@ -245,9 +246,15 @@ object StartScenarioDrawExperiment {
                   .orderBy(t.id)
                   .map { it[t.id].value }
             }
-    require(runIds.isNotEmpty()) {
-      "No tree run to evaluate" + (settings.oracle?.let { " for oracle $it" } ?: "")
+    if (runIds.isEmpty() && selected) {
+      // E.g. an oracle the learner skipped because no mutant violates it: nothing to draw.
+      println(
+          "WARNING: no tree run" +
+              (settings.oracle?.let { " of oracle $it" } ?: "") +
+              " in scenario_tree_runs; nothing to draw")
+      return
     }
+    require(runIds.isNotEmpty()) { "No tree run to evaluate" }
     log(start, "tree runs ${runIds.joinToString()}")
 
     val skipped = mutableListOf<Int>()
