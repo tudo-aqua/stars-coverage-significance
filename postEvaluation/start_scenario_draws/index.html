@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Draw experiments on starting-scenario trees</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1:      #ffffff;
+    --page-plane:     #f9f9f7;
+    --text-primary:   #191919;
+    --text-secondary: #555550;
+    --text-muted:     #85847e;
+    --gridline:       #e6e5df;
+    --axis:           #a9a89f;
+    --border:         rgba(11,11,11,0.12);
+    --tint:           rgba(37,125,224,0.07);
+    --ref-line:       #191919;
+    /* categorical slots 1-3 (they pass all pairs in both modes), and the neutral reference */
+    --series-1:       #257de0;
+    --series-2:       #f47230;
+    --series-3:       #00b894;
+    --series-ref:     #85847e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-1:      #191919;
+      --page-plane:     #0f0f0f;
+      --text-primary:   #efefef;
+      --text-secondary: #b3b2ab;
+      --text-muted:     #8a8983;
+      --gridline:       #303030;
+      --axis:           #5c5b55;
+      --border:         rgba(255,255,255,0.14);
+      --tint:           rgba(51,140,237,0.10);
+      --ref-line:       #efefef;
+      --series-1:       #338ced;
+      --series-2:       #e76624;
+      --series-3:       #00a888;
+      --series-ref:     #8a8983;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--page-plane); color: var(--text-primary); }
+  header { padding: 20px clamp(16px, 4vw, 40px) 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  header h1 { margin: 0 0 4px; font-size: 1.45rem; }
+  .subtitle, .note { color: var(--text-secondary); margin: 6px 0; }
+  .note { font-size: 0.86rem; max-width: 95ch; }
+  nav { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; }
+  nav a { color: var(--text-secondary); }
+  main { padding: 8px clamp(16px, 4vw, 40px) 60px; max-width: 1400px; }
+  section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+            padding: 18px 20px; margin-top: 18px; }
+  section h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  section h3 { margin: 22px 0 4px; font-size: 0.98rem; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 14px 32px; margin-top: 14px; }
+  .tile .label { font-size: 0.78rem; color: var(--text-muted); }
+  .tile .value { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .sub { font-size: 0.78rem; color: var(--text-secondary); }
+  dl.qa { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--tint); }
+  dl.qa dt { font-weight: 600; margin-top: 8px; }
+  dl.qa dt:first-child { margin-top: 0; }
+  dl.qa dd { margin: 2px 0 0; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 12px 0 6px; font-size: 0.86rem; }
+  .controls label { color: var(--text-secondary); }
+  select { font: inherit; padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px;
+           background: var(--surface-1); color: var(--text-primary); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; border: 0; padding: 3px 12px; background: var(--surface-1); color: var(--text-secondary); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--tint); color: var(--text-primary); font-weight: 600; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.82rem; color: var(--text-secondary); margin: 6px 0 2px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.dot { width: 9px; height: 9px; border-radius: 50%; }
+  .swatch.dash { background: repeating-linear-gradient(90deg, var(--series-ref) 0 4px, transparent 4px 7px) !important; }
+
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart text { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .chart .label-strong { fill: var(--text-secondary); }
+  .chart .grid { stroke: var(--gridline); stroke-width: 1; }
+  .chart .axis { stroke: var(--axis); stroke-width: 1; }
+  .chart .ref { stroke: var(--ref-line); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.6; }
+  .tooltip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); color: var(--text-primary);
+             border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 0.8rem;
+             box-shadow: 0 4px 16px rgba(0,0,0,0.12); display: none; max-width: 340px; font-variant-numeric: tabular-nums; }
+  .tooltip .t-head { font-weight: 600; margin-bottom: 3px; }
+  .tooltip .t-row { display: flex; align-items: center; gap: 7px; }
+  .tooltip .t-row b { margin-left: auto; padding-left: 12px; font-weight: 600; }
+
+  .table-wrap { overflow-x: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--gridline); vertical-align: top; white-space: nowrap; }
+  th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable::after { content: " ↕"; color: var(--text-muted); font-weight: 400; }
+  td.num, th.num { text-align: right; }
+  tr.group td { background: var(--tint); font-weight: 600; color: var(--text-secondary); }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover td { background: var(--tint); }
+  .faster { font-weight: 600; }
+  .muted { color: var(--text-muted); }
+  pre.tree { font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--page-plane);
+             border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; overflow-x: auto; max-height: 520px; }
+  details summary { cursor: pointer; color: var(--text-secondary); margin-top: 14px; }
+  #error { color: #c93434; font-weight: 600; }
+  @media (forced-colors: active) { .swatch, .chart circle, .chart path { forced-color-adjust: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Draw experiments on starting-scenario trees</h1>
+  <p class="subtitle" id="subtitle"></p>
+  <p class="note">For each tree, the draw experiment draws starting scenarios until each scoring mutant is killed
+    (<code>docs/test-bed-plan.md</code>, steps D and E). <b>Random</b> draws from the whole pool;
+    <b>grouped&#8209;equal</b> and <b>grouped&#8209;weighted</b> draw by tree leaf. A folder <code>run_&lt;id&gt;</code>
+    scores the tree on its own oracle; <code>run_&lt;id&gt;_score_&lt;oracle&gt;</code> scores it on another oracle's
+    kills, e.g. <code>_score_g0</code> on the accidents (D27). Pick the oracle under <b>Scored on</b>.</p>
+  <nav>
+    <a href="#compare">Comparison</a>
+    <a href="#detail">One draw run</a>
+    <a href="#mutants">Mutants</a>
+    <a href="#tree">Tree</a>
+  </nav>
+  <p id="error"></p>
+</header>
+<main>
+  <section id="compare">
+    <h2>Which tree finds the mutants fastest?</h2>
+    <p class="note"><b>Speedup over random</b>, per scoring mutant: the expected draws of random drawing,
+      (N&nbsp;+&nbsp;1)&nbsp;/&nbsp;(K&nbsp;+&nbsp;1), divided by the strategy's mean draws until the first kill.
+      The chart shows the geometric mean over the scoring mutants. Right of the dashed line at 1 is faster than random.
+      Draw runs scored on the same oracle share the pool and the scoring mutants, so they compare directly.</p>
+    <div class="controls">
+      <span><label>Scored on </label><span class="seg" id="scoredOn"></span></span>
+      <span><label for="suiteSize">Found after </label><select id="suiteSize"></select><label> draws</label></span>
+    </div>
+    <div class="tiles" id="compareTiles"></div>
+    <div class="legend" id="compareLegend"></div>
+    <div class="chart" id="compareChart"></div>
+    <div class="table-wrap"><table id="compareTable"></table></div>
+    <p class="note">Click a row to open that draw run below. <i>Random / expected</i> is the random strategy's mean
+      draws divided by the expected value (geometric mean over the mutants); it should be close to 1.</p>
+  </section>
+
+  <section id="detail">
+    <h2>One draw run</h2>
+    <div class="controls"><span><label for="runSelect">Draw folder </label><select id="runSelect"></select></span></div>
+    <div class="tiles" id="runTiles"></div>
+    <dl class="qa" id="runFacts"></dl>
+    <h3>Scoring mutants killed after n draws</h3>
+    <p class="note">Mean over the repetitions as a line; the band spans the 25% to 75% quantiles. Hover for the 5% to 95% range. Logarithmic x axis.</p>
+    <div class="legend" id="curveLegend"></div>
+    <div class="chart" id="curveChart"></div>
+  </section>
+
+  <section id="mutants">
+    <h2>Draws until each mutant is killed</h2>
+    <p class="note">Mean draws until the first kill per strategy, and the speedup over the expected value of random
+      drawing. Click a column header to sort.</p>
+    <div class="table-wrap"><table id="mutantTable"></table></div>
+  </section>
+
+  <section id="tree">
+    <h2>The tree</h2>
+    <div class="tiles" id="treeTiles"></div>
+    <h3>Leaves (classes)</h3>
+    <div class="table-wrap"><table id="leafTable"></table></div>
+    <details><summary>tree.txt</summary><pre class="tree" id="treeText"></pre></details>
+  </section>
+</main>
+<div class="tooltip" id="tooltip"></div>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const D = window.DRAW_RESULTS;
+if (!D) {
+  $("error").textContent = "data.js not found. Run ./gradlew exportDrawReport first; it writes data.js next to this file.";
+  throw new Error("no data");
+}
+
+// ── formatting ──────────────────────────────────────────────────────────────────────────────────
+const nf = new Intl.NumberFormat("en-US");
+const fmtInt = (v) => (v == null || !isFinite(v) ? "–" : nf.format(Math.round(v)));
+const fmt = (v, d = 2) => (v == null || !isFinite(v) ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const fmtX = (v) => (v == null || !isFinite(v) ? "–" : (v >= 100 ? fmtInt(v) : v >= 10 ? fmt(v, 1) : fmt(v, 2)) + "×");
+const pct = (v) => (v == null || !isFinite(v) ? "–" : (100 * v).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "%");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ── strategies: colour follows the strategy, never its rank ─────────────────────────────────────
+const STRATEGY_ORDER = ["random", "grouped_equal", "grouped_weighted", "greedy"];
+const STRATEGY_VAR = { random: "--series-ref", grouped_equal: "--series-1", grouped_weighted: "--series-2", greedy: "--series-3" };
+const STRATEGY_NAME = { random: "random", grouped_equal: "grouped-equal", grouped_weighted: "grouped-weighted", greedy: "greedy (oracle)" };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const colour = (s) => css(STRATEGY_VAR[s] || "--series-3");
+const sname = (s) => STRATEGY_NAME[s] || s;
+const sortStrategies = (list) => [...list].sort((a, b) => (STRATEGY_ORDER.indexOf(a) + 99 * (STRATEGY_ORDER.indexOf(a) < 0)) - (STRATEGY_ORDER.indexOf(b) + 99 * (STRATEGY_ORDER.indexOf(b) < 0)));
+
+// ── derived numbers per draw run ────────────────────────────────────────────────────────────────
+const geoMean = (xs) => (xs.length ? Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length) : NaN);
+// greedy drew the killing scenarios first: an oracle bound, removed from the experiment. Draws
+// written before its removal still hold it; it is left out here.
+const HIDDEN = new Set(["greedy"]);
+const hadHidden = D.runs.some((r) => r.strategies.some((s) => HIDDEN.has(s)));
+for (const r of D.runs) {
+  r.strategies = sortStrategies((r.strategies.length ? r.strategies : [...new Set(r.mutants.map((m) => m.strategy))]).filter((s) => !HIDDEN.has(s)));
+  r.suite = r.suite.filter((x) => !HIDDEN.has(x.strategy));
+  r.mutants = r.mutants.filter((m) => !HIDDEN.has(m.strategy));
+  r.speedup = {};
+  r.randomRatio = NaN;
+  for (const s of r.strategies) {
+    const rows = r.mutants.filter((m) => m.strategy === s && m.timeToKill.mean > 0);
+    r.speedup[s] = geoMean(rows.map((m) => m.expectedRandom / m.timeToKill.mean));
+    if (s === "random") r.randomRatio = geoMean(rows.map((m) => m.timeToKill.mean / m.expectedRandom));
+  }
+  r.found = (s, n) => {
+    const row = r.suite.find((x) => x.strategy === s && x.suiteSize === n);
+    return row && r.scoringMutants ? row.killed.mean / r.scoringMutants : NaN;
+  };
+  r.label = `${r.folder} · ${r.oracle} tree · ${r.leafBound} leaves`;
+}
+
+const scoredOnList = [...new Set(D.runs.map((r) => r.scoredOn))].sort((a, b) => (a === "G0" ? -1 : b === "G0" ? 1 : a.localeCompare(b)));
+const allSizes = [...new Set(D.runs.flatMap((r) => r.suite.map((x) => x.suiteSize)))].sort((a, b) => a - b);
+const state = {
+  scoredOn: scoredOnList[0],
+  suiteSize: allSizes.includes(1000) ? 1000 : allSizes[allSizes.length - 1],
+  run: D.runs[0].folder,
+  mutantSort: { key: "mutantId", dir: 1 },
+};
+
+$("subtitle").textContent = `${D.runs.length} draw folders from ${new Set(D.runs.map((r) => r.treeRunId)).size} tree runs, ` +
+  `report written ${new Date(D.generatedAt).toLocaleString()} from ${D.drawDir}.` +
+  (hadHidden ? " Older draws also hold the removed greedy strategy (an oracle bound); it is not shown." : "");
+
+// ── tooltip ─────────────────────────────────────────────────────────────────────────────────────
+const tip = $("tooltip");
+function showTip(evt, html) {
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = evt.clientX + pad, y = evt.clientY + pad;
+  if (x + w > window.innerWidth - 8) x = evt.clientX - w - pad;
+  if (y + h > window.innerHeight - 8) y = evt.clientY - h - pad;
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+const hideTip = () => (tip.style.display = "none");
+const tipRow = (s, value) => `<div class="t-row"><span class="swatch dot" style="background:${colour(s)}"></span>${esc(sname(s))}<b>${value}</b></div>`;
+
+// ── scales ──────────────────────────────────────────────────────────────────────────────────────
+function logScale(lo, hi, a, b) {
+  const l0 = Math.log10(lo), l1 = Math.log10(hi);
+  const f = (v) => a + ((Math.log10(Math.max(v, lo)) - l0) / (l1 - l0 || 1)) * (b - a);
+  f.ticks = () => {
+    const out = [];
+    const span = l1 - l0;
+    const mult = span <= 1.3 ? [1, 2, 5] : span <= 2.5 ? [1, 3] : [1];
+    for (let e = Math.floor(l0); e <= Math.ceil(l1); e++)
+      for (const m of mult) { const v = m * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); }
+    return out;
+  };
+  return f;
+}
+const tickLabel = (v) => (v >= 1000 ? nf.format(v) : v >= 1 ? String(+v.toPrecision(3)) : String(+v.toPrecision(2)));
+const svgEl = (w, h) => `<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img">`;
+
+// ── comparison ──────────────────────────────────────────────────────────────────────────────────
+function renderScoredOnButtons() {
+  $("scoredOn").innerHTML = scoredOnList.map((o) => `<button type="button" data-o="${esc(o)}" aria-pressed="${o === state.scoredOn}">${esc(o)}</button>`).join("");
+  $("scoredOn").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.scoredOn = b.dataset.o; renderCompare(); }));
+}
+$("suiteSize").innerHTML = allSizes.map((n) => `<option value="${n}"${n === state.suiteSize ? " selected" : ""}>${nf.format(n)}</option>`).join("");
+$("suiteSize").addEventListener("change", (e) => { state.suiteSize = +e.target.value; renderCompare(); });
+
+function renderCompare() {
+  renderScoredOnButtons();
+  const runs = D.runs.filter((r) => r.scoredOn === state.scoredOn);
+  const strategies = sortStrategies([...new Set(runs.flatMap((r) => r.strategies))]);
+  const grouped = strategies.filter((s) => s !== "random");
+
+  // tiles: the best tree per grouped strategy
+  const tiles = [];
+  tiles.push(`<div class="tile"><div class="label">Draw runs scored on ${esc(state.scoredOn)}</div><div class="value">${runs.length}</div>` +
+    `<div class="sub">${[...new Set(runs.map((r) => r.oracle))].map((o) => `${runs.filter((r) => r.oracle === o).length} ${esc(o)} trees`).join(", ")}</div></div>`);
+  const pools = [...new Set(runs.map((r) => r.poolSize))];
+  const scoring = [...new Set(runs.map((r) => r.scoringMutants))];
+  tiles.push(`<div class="tile"><div class="label">Pool</div><div class="value">${pools.map(fmtInt).join(" / ")}</div><div class="sub">scenarios${pools.length > 1 ? " (differs between runs)" : ""}</div></div>`);
+  tiles.push(`<div class="tile"><div class="label">Scoring mutants</div><div class="value">${scoring.map(fmtInt).join(" / ")}</div><div class="sub">${scoring.length > 1 ? "differs between runs" : "same for every run"}</div></div>`);
+  for (const s of grouped) {
+    const best = runs.filter((r) => isFinite(r.speedup[s])).sort((a, b) => b.speedup[s] - a.speedup[s])[0];
+    if (best) tiles.push(`<div class="tile"><div class="label">Best ${esc(sname(s))}</div><div class="value">${fmtX(best.speedup[s])}</div><div class="sub">${esc(best.label)}</div></div>`);
+  }
+  $("compareTiles").innerHTML = tiles.join("");
+
+  $("compareLegend").innerHTML = grouped.map((s) => `<span><span class="swatch dot" style="background:${colour(s)}"></span>${esc(sname(s))}</span>`).join("") +
+    `<span><span class="swatch dash"></span>random (= 1)</span>`;
+  renderCompareChart(runs, grouped);
+  renderCompareTable(runs, strategies);
+}
+
+function renderCompareChart(runs, grouped) {
+  const el = $("compareChart");
+  const values = runs.flatMap((r) => grouped.map((s) => r.speedup[s])).filter((v) => isFinite(v) && v > 0);
+  if (!runs.length || !values.length) { el.innerHTML = `<p class="muted">No grouped strategy in these runs.</p>`; return; }
+  const W = Math.max(el.clientWidth, 520), rowH = 26, top = 8, bottom = 30, left = Math.min(330, W * 0.42), right = 24;
+  const H = top + bottom + rowH * runs.length;
+  let lo = Math.min(1, ...values) / 1.4, hi = Math.max(1, ...values) * 1.4;
+  const x = logScale(lo, hi, left, W - right);
+  let s = svgEl(W, H);
+  for (const t of x.ticks()) s += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - bottom}"/><text x="${x(t)}" y="${H - bottom + 16}" text-anchor="middle">${tickLabel(t)}×</text>`;
+  s += `<line class="ref" x1="${x(1)}" x2="${x(1)}" y1="${top - 4}" y2="${H - bottom}"/>`;
+  s += `<text x="${(left + W - right) / 2}" y="${H - 2}" text-anchor="middle">speedup over random (geometric mean over scoring mutants, log scale)</text>`;
+  runs.forEach((r, i) => {
+    const y = top + rowH * i + rowH / 2;
+    s += `<line class="grid" x1="${left}" x2="${W - right}" y1="${y}" y2="${y}" opacity="0.5"/>`;
+    s += `<text class="label-strong" x="${left - 10}" y="${y + 4}" text-anchor="end">${esc(r.label)}</text>`;
+    const pts = grouped.map((st) => [st, r.speedup[st]]).filter(([, v]) => isFinite(v) && v > 0);
+    if (pts.length > 1) {
+      const xs = pts.map(([, v]) => x(v));
+      s += `<line x1="${Math.min(...xs)}" x2="${Math.max(...xs)}" y1="${y}" y2="${y}" stroke="var(--axis)" stroke-width="2"/>`;
+    }
+    for (const [st, v] of pts) s += `<circle cx="${x(v)}" cy="${y}" r="5" fill="${colour(st)}" stroke="var(--surface-1)" stroke-width="2"/>`;
+    s += `<rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent" data-i="${i}" style="cursor:pointer"/>`;
+  });
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll("rect[data-i]").forEach((rect) => {
+    const r = runs[+rect.dataset.i];
+    rect.addEventListener("mousemove", (e) => showTip(e, `<div class="t-head">${esc(r.label)}</div>` +
+      grouped.map((st) => tipRow(st, fmtX(r.speedup[st]))).join("") +
+      `<div class="muted">${esc(r.folder)} · ${fmtInt(r.classCount)} classes · click to open</div>`));
+    rect.addEventListener("mouseleave", hideTip);
+    rect.addEventListener("click", () => openRun(r.folder));
+  });
+}
+
+function renderCompareTable(runs, strategies) {
+  const n = state.suiteSize;
+  const grouped = strategies.filter((s) => s !== "random");
+  let h = `<thead><tr><th>Draw folder</th><th>Tree oracle</th><th class="num">Leaf bound</th><th class="num">Classes</th>` +
+    `<th class="num">CV AUC</th><th class="num">Scoring mutants</th><th class="num">Relevant scenarios</th>` +
+    grouped.map((s) => `<th class="num">Speedup ${esc(sname(s))}</th>`).join("") +
+    strategies.map((s) => `<th class="num">Found after ${nf.format(n)} · ${esc(sname(s))}</th>`).join("") +
+    `<th class="num">Random / expected</th></tr></thead><tbody>`;
+  const byOracle = [...new Set(runs.map((r) => r.oracle))];
+  for (const o of byOracle) {
+    const cols = 8 + grouped.length + strategies.length;
+    h += `<tr class="group"><td colspan="${cols}">${esc(o)} trees</td></tr>`;
+    for (const r of runs.filter((x) => x.oracle === o)) {
+      h += `<tr class="clickable" data-f="${esc(r.folder)}"><td>${esc(r.folder)}</td><td>${esc(r.oracle)}</td><td class="num">${r.leafBound}</td>` +
+        `<td class="num">${fmtInt(r.classCount)}</td><td class="num">${r.tree ? fmt(r.tree.cvAuc, 3) : "–"}</td>` +
+        `<td class="num">${fmtInt(r.scoringMutants)}</td><td class="num">${fmtInt(r.relevantScenarios)}</td>` +
+        grouped.map((s) => `<td class="num${r.speedup[s] > 1 ? " faster" : ""}">${fmtX(r.speedup[s])}</td>`).join("") +
+        strategies.map((s) => `<td class="num">${pct(r.found(s, n))}</td>`).join("") +
+        `<td class="num">${fmt(r.randomRatio, 3)}</td></tr>`;
+    }
+  }
+  $("compareTable").innerHTML = h + "</tbody>";
+  $("compareTable").querySelectorAll("tr[data-f]").forEach((tr) => tr.addEventListener("click", () => openRun(tr.dataset.f)));
+}
+
+// ── one draw run ────────────────────────────────────────────────────────────────────────────────
+$("runSelect").innerHTML = D.runs.map((r) => `<option value="${esc(r.folder)}">${esc(r.label)}</option>`).join("");
+$("runSelect").addEventListener("change", (e) => { state.run = e.target.value; renderRun(); });
+function openRun(folder) {
+  state.run = folder;
+  $("runSelect").value = folder;
+  renderRun();
+  $("detail").scrollIntoView({ behavior: "smooth" });
+}
+
+function renderRun() {
+  const r = D.runs.find((x) => x.folder === state.run);
+  const tile = (label, value, sub = "") => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  $("runTiles").innerHTML = [
+    tile("Tree", `${esc(r.oracle)} · ${r.leafBound}`, `tree run ${r.treeRunId}, leaf bound`),
+    tile("Scored on", esc(r.scoredOn), (r.scoredOn === r.oracle ? "its own oracle" : "another oracle") + (r.scoreKillsCsv ? ", --scoreKillsCsv" : "")),
+    tile("Pool", fmtInt(r.poolSize), "scenarios"),
+    tile("Classes", fmtInt(r.classCount), "leaves in the pool"),
+    tile("Scoring mutants", fmtInt(r.scoringMutants), `${fmtInt(r.relevantScenarios)} scenarios kill one`),
+    tile("Repetitions", fmtInt(r.repetitions), "per strategy"),
+  ].join("");
+  $("runFacts").innerHTML =
+    `<dt>Kill files</dt><dd>trained on <code>${esc(r.trainKillsCsv || "–")}</code>; scored on <code>${esc(r.scoreKillsCsv || r.trainKillsCsv || "–")}</code></dd>` +
+    `<dt>Speedup over random</dt><dd>${r.strategies.filter((s) => s !== "random").map((s) => `${esc(sname(s))} ${fmtX(r.speedup[s])}`).join(", ") || "–"}; ` +
+    `random / expected ${fmt(r.randomRatio, 3)}</dd>` +
+    (r.tree && r.tree.thresholds ? `<dt>Oracle thresholds</dt><dd><code>${esc(r.tree.thresholds)}</code></dd>` : "") +
+    `<dt>Written</dt><dd>${r.generatedAt ? new Date(r.generatedAt).toLocaleString() : "–"}</dd>`;
+  $("curveLegend").innerHTML = r.strategies.map((s) => `<span><span class="swatch${s === "random" ? " dash" : ""}" style="background:${colour(s)}"></span>${esc(sname(s))}</span>`).join("");
+  renderCurve(r);
+  renderMutants(r);
+  renderTree(r);
+}
+
+function renderCurve(r) {
+  const el = $("curveChart");
+  const sizes = [...new Set(r.suite.map((x) => x.suiteSize))].sort((a, b) => a - b);
+  if (!sizes.length) { el.innerHTML = `<p class="muted">No suite_size_summary.csv.</p>`; return; }
+  const W = Math.max(el.clientWidth, 520), H = 300, top = 12, bottom = 34, left = 52, right = 140;
+  const x = logScale(Math.max(1, sizes[0]), sizes[sizes.length - 1], left, W - right);
+  const yMax = Math.max(1, r.scoringMutants);
+  const y = (v) => H - bottom - (v / yMax) * (H - top - bottom);
+  let s = svgEl(W, H);
+  const yTicks = yMax <= 5 ? [...Array(yMax + 1).keys()] : [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * yMax));
+  for (const t of [...new Set(yTicks)]) s += `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}"/><text x="${left - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`;
+  for (const t of x.ticks()) s += `<text x="${x(t)}" y="${H - bottom + 16}" text-anchor="middle">${tickLabel(t)}</text>`;
+  s += `<line class="axis" x1="${left}" x2="${W - right}" y1="${H - bottom}" y2="${H - bottom}"/>`;
+  s += `<text x="${(left + W - right) / 2}" y="${H - 2}" text-anchor="middle">draws (suite size, log scale)</text>`;
+  s += `<text x="12" y="${top + (H - top - bottom) / 2}" text-anchor="middle" transform="rotate(-90 12 ${top + (H - top - bottom) / 2})">mutants killed (of ${fmtInt(r.scoringMutants)})</text>`;
+  const ends = [];
+  for (const st of r.strategies) {
+    const rows = r.suite.filter((x) => x.strategy === st).sort((a, b) => a.suiteSize - b.suiteSize);
+    if (!rows.length) continue;
+    const c = colour(st);
+    const band = rows.map((p) => `${x(p.suiteSize)},${y(p.killed.q75)}`).join(" ") + " " + [...rows].reverse().map((p) => `${x(p.suiteSize)},${y(p.killed.q25)}`).join(" ");
+    s += `<polygon points="${band}" fill="${c}" opacity="0.09"/>`;
+    s += `<polyline points="${rows.map((p) => `${x(p.suiteSize)},${y(p.killed.mean)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"${st === "random" ? ` stroke-dasharray="5 4"` : ""}/>`;
+    const last = rows[rows.length - 1];
+    ends.push({ st, y: y(last.killed.mean), x: x(last.suiteSize) });
+  }
+  // direct labels at the line ends, pushed apart
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  for (const e of ends) s += `<text class="label-strong" x="${e.x + 8}" y="${e.y + 4}">${esc(sname(e.st))}</text>`;
+  s += `<line id="cross" class="axis" y1="${top}" y2="${H - bottom}" x1="-10" x2="-10" opacity="0"/>`;
+  s += `<rect x="${left}" y="${top}" width="${W - right - left}" height="${H - top - bottom}" fill="transparent" id="curveHit"/>`;
+  el.innerHTML = s + "</svg>";
+  const svg = el.querySelector("svg"), cross = el.querySelector("#cross");
+  el.querySelector("#curveHit").addEventListener("mousemove", (e) => {
+    const pt = svg.getBoundingClientRect();
+    const mx = ((e.clientX - pt.left) / pt.width) * W;
+    const n = sizes.reduce((best, v) => (Math.abs(x(v) - mx) < Math.abs(x(best) - mx) ? v : best), sizes[0]);
+    cross.setAttribute("x1", x(n)); cross.setAttribute("x2", x(n)); cross.setAttribute("opacity", "1");
+    showTip(e, `<div class="t-head">after ${nf.format(n)} draws</div>` + r.strategies.map((st) => {
+      const p = r.suite.find((q) => q.strategy === st && q.suiteSize === n);
+      return p ? tipRow(st, `${fmt(p.killed.mean, 2)} <span class="muted">(${fmt(p.killed.q05, 0)}–${fmt(p.killed.q95, 0)})</span>`) : "";
+    }).join(""));
+  });
+  el.querySelector("#curveHit").addEventListener("mouseleave", () => { cross.setAttribute("opacity", "0"); hideTip(); });
+}
+
+function renderMutants(r) {
+  const info = new Map((r.tree ? r.tree.mutants : []).map((m) => [m.controllerId, m]));
+  const ids = [...new Set(r.mutants.map((m) => m.mutantId))];
+  const rows = ids.map((id) => {
+    const per = Object.fromEntries(r.mutants.filter((m) => m.mutantId === id).map((m) => [m.strategy, m]));
+    const any = Object.values(per)[0];
+    const row = { mutantId: id, mutantNumber: info.get(id)?.mutantNumber, operator: info.get(id)?.operator || "", role: info.get(id)?.role || "",
+      killing: any.killingScenarios, expected: any.expectedRandom };
+    for (const s of r.strategies) {
+      row["mean_" + s] = per[s] ? per[s].timeToKill.mean : NaN;
+      row["speed_" + s] = per[s] ? any.expectedRandom / per[s].timeToKill.mean : NaN;
+    }
+    return row;
+  });
+  const { key, dir } = state.mutantSort;
+  rows.sort((a, b) => {
+    const va = a[key], vb = b[key];
+    if (typeof va === "string" || typeof vb === "string") return dir * String(va ?? "").localeCompare(String(vb ?? ""));
+    return dir * ((isFinite(va) ? va : -Infinity) - (isFinite(vb) ? vb : -Infinity));
+  });
+  const grouped = r.strategies.filter((s) => s !== "random");
+  const col = (k, label, num = true) => `<th class="sortable${num ? " num" : ""}" data-k="${k}">${label}</th>`;
+  let h = `<thead><tr>${col("mutantId", "Controller")}${col("mutantNumber", "Mutant")}${col("operator", "Operator", false)}${col("role", "Role", false)}` +
+    `${col("killing", "Killing scenarios")}${col("expected", "Expected random")}` +
+    r.strategies.map((s) => col("mean_" + s, "Mean · " + esc(sname(s)))).join("") +
+    grouped.map((s) => col("speed_" + s, "Speedup · " + esc(sname(s)))).join("") + `</tr></thead><tbody>`;
+  for (const m of rows) {
+    h += `<tr><td class="num">${m.mutantId}</td><td class="num">${m.mutantNumber ?? "–"}</td><td>${esc(m.operator.replace(/Operator$/, ""))}</td><td>${esc(m.role)}</td>` +
+      `<td class="num">${fmtInt(m.killing)}</td><td class="num">${fmtInt(m.expected)}</td>` +
+      r.strategies.map((s) => `<td class="num">${fmtInt(m["mean_" + s])}</td>`).join("") +
+      grouped.map((s) => `<td class="num${m["speed_" + s] > 1 ? " faster" : ""}">${fmtX(m["speed_" + s])}</td>`).join("") + `</tr>`;
+  }
+  $("mutantTable").innerHTML = h + "</tbody>";
+  $("mutantTable").querySelectorAll("th[data-k]").forEach((th) => th.addEventListener("click", () => {
+    const k = th.dataset.k;
+    state.mutantSort = { key: k, dir: state.mutantSort.key === k ? -state.mutantSort.dir : (k.startsWith("speed") ? -1 : 1) };
+    renderMutants(r);
+  }));
+}
+
+function renderTree(r) {
+  const t = r.tree;
+  if (!t) {
+    $("treeTiles").innerHTML = `<p class="muted">No folder start_scenario_trees/run_${r.treeRunId}/ next to the draw results.</p>`;
+    $("leafTable").innerHTML = ""; $("treeText").textContent = ""; return;
+  }
+  const tile = (label, value, sub = "") => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  $("treeTiles").innerHTML = [
+    tile("CV AUC", fmt(t.cvAuc, 3), "of the chosen hyperparameters"),
+    tile("Leaves", fmtInt(t.learnedLeaves), `depth ${fmtInt(t.learnedDepth)}`),
+    tile("Training mutants", fmtInt(t.trainMutants), `${fmtInt(t.trainKilledPairs)} killed pairs`),
+    tile("Pool of the tree", fmtInt(t.validScenarios), `${esc(r.oracle)} pool`),
+    tile("Commit", esc((t.gitCommit || "–").slice(0, 10)), (t.gitCommit || "").endsWith("-dirty") ? "with local changes" : ""),
+  ].join("");
+  const leaves = [...t.leaves].sort((a, b) => b.killRate - a.killRate);
+  $("leafTable").innerHTML = `<thead><tr><th class="num">Leaf</th><th class="num">Scenarios</th><th class="num">In the pool</th>` +
+    `<th class="num">Killing scenarios</th><th class="num">Killed pairs</th><th class="num">Kill rate</th></tr></thead><tbody>` +
+    leaves.map((l) => `<tr><td class="num">${l.leaf}</td><td class="num">${fmtInt(l.scenarios)}</td><td class="num">${fmtInt(l.validScenarios)}</td>` +
+      `<td class="num">${fmtInt(l.killingScenarios)}</td><td class="num">${fmtInt(l.killedPairs)}</td><td class="num">${l.killRate.toExponential(2)}</td></tr>`).join("") + "</tbody>";
+  $("treeText").textContent = t.treeText;
+}
+
+renderCompare();
+renderRun();
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { renderCompare(); renderRun(); }, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { renderCompare(); renderRun(); });
+</script>
+</body>
+</html>

@@ -72,6 +72,7 @@ scenarios.
 | D26 | Grouped-equal keeps one random class order per repetition for all rounds (not a new order per round). Same time-to-kill distribution per mutant, wider spread across repetitions; one repetition models one test campaign | Till, 2026-12-11 |
 | D27 | "Dangerous distance" (supervisor's question, 2026-12-11) means the TTC and TG oracles of D1 on the existing own-lane columns, in addition to G0, which stays as it is. Their trees are scored on their own kills (D2) and also on the G0 kills: the leaves give the classes, while the pool, the D9 filter and the scoring mutants come from G0. This tests whether a dangerous-distance tree finds the rare accident mutants faster than random drawing. Target-lane values at a lane change were considered and dropped: for ordinary gaps they repeat the existing columns, and a car beside the ego is already a G0 collision (`NOTES.md`) | Till, 2026-12-11 |
 | D28 | The TTC and TG thresholds are swept again on the v2 data (P5); the defaults stay those of D12 and D13, and every threshold remains a parameter | Till, 2026-12-11 |
+| D29 | Two combined distance oracles (supervisor, 2026-12-14): `TTC_OR_TG` (a run violates TTC or TG) and `TTC_AND_TG` (it violates both), each with its own trees, drawn and scored like the other oracles. They are combined per (scenario, controller) from the TTC and TG exports, with those exports' thresholds; D9 applies to the combined oracle, so `TTC_OR_TG` loses every scenario where the baseline violates either and `TTC_AND_TG` only those where it violates both | Supervisor and Till, 2026-12-15 |
 
 ### Proposed, pending confirmation with the supervisor
 
@@ -214,7 +215,9 @@ Status (2026-12-09): implemented for oracle G0 and the condition "full" in
 `scripts/start_scenario_trees/learn_start_scenario_trees.py` (config `config.full.json`). Since
 2026-12-11 the learner also accepts the oracles TTC and TG (`config.full.ttc.json`, `config.full.tg.json`):
 `kills_file` names the `violations.csv` to learn from, and its `thresholds.json` is stored in the run's
-`config_json` as `oracle_thresholds`. Inputs are the
+`config_json` as `oracle_thresholds`. Since 2026-12-15 also `TTC_OR_TG` and `TTC_AND_TG` (D29; `config.full.ttc_or_tg.json`,
+`config.full.ttc_and_tg.json`), whose kill files `exportOracleViolations --oracle=ttc_or_tg|ttc_and_tg` combines
+from the TTC and TG exports. Inputs are the
 feature export of step B and the files of `./gradlew exportMutantFailures`. Results go to
 `scenario_tree_runs`, `scenario_leaf_assignments` and `scenario_tree_run_mutants` (created by
 `exportStartScenarioFeatures`) and to `postEvaluation/start_scenario_trees/run_<id>/`.

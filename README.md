@@ -195,6 +195,19 @@ The repetitions run in parallel, and the results do not depend on the thread cou
 - `suite_size_curves.csv` and `suite_size_summary.csv`
 - `config.json`
 
+To view all draw folders in a browser, collect them into `data.js` (files only, no database, so it also runs
+wherever the results were copied to):
+
+```bash
+./gradlew --no-daemon exportDrawReport
+```
+
+Then open `postEvaluation/start_scenario_draws/index.html`; it needs no server. It compares the trees by their
+speedup over random drawing, separately for each oracle they were scored on. For one draw run, it shows the
+mutants killed after n draws, the draws until each mutant is killed, and the tree with its leaves. It reads the
+tree folders from `postEvaluation/start_scenario_trees/` (options: `--drawDir`, `--treeDir`). Only
+`index.html` is checked in.
+
 ## 9) Dangerous distance: TTC and TG trees
 
 In addition to the accident trees, trees are learned on dangerous distances (D1, D27 in
@@ -221,11 +234,26 @@ Everything reads the existing `scenario_mutant_outcomes`; no new simulation is n
    ./gradlew --no-daemon exportOracleViolations --args="--oracle=tg"
    ```
 
-3. Learn the trees (section 7) with the TTC and TG configs. Note the printed run ids.
+   Two combined oracles (D29) are built from these two files, without the database: `ttc_or_tg` counts a run
+   that violates TTC or TG, `ttc_and_tg` one that violates both. They keep the thresholds of the two exports
+   (listed in their `thresholds.json`), so export them again whenever `ttc` or `tg` changes. The D9 filter
+   applies to the combination: `ttc_or_tg` drops every scenario where the baseline violates either oracle,
+   `ttc_and_tg` only those where it violates both. Besides the measure columns of both files, the output
+   has `violates_ttc` and `violates_tg` (0 or 1).
+
+   ```bash
+   ./gradlew --no-daemon exportOracleViolations --args="--oracle=ttc_or_tg"
+   ./gradlew --no-daemon exportOracleViolations --args="--oracle=ttc_and_tg"
+   ```
+
+3. Learn the trees (section 7) with the configs of each oracle (`config.full.ttc.json`, `config.full.tg.json`,
+   `config.full.ttc_or_tg.json`, `config.full.ttc_and_tg.json`). Note the printed run ids.
 
    ```bash
    python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.ttc.json
    python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.tg.json
+   python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.ttc_or_tg.json
+   python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.ttc_and_tg.json
    ```
 
 4. Draw (section 8), once per oracle. The first call scores the trees on their own kills and writes
@@ -238,18 +266,22 @@ Everything reads the existing `scenario_mutant_outcomes`; no new simulation is n
    ./gradlew --no-daemon runStartScenarioDraws --args="--treeRuns=<tg ids> --trainKillsCsv=postEvaluation/oracle_violations/tg/violations.csv --scoreKillsCsv=postEvaluation/mutant_failures/accidents.csv"
    ```
 
-   Do the same for the TTC runs, and score the accident trees on the accidents as well (only
-   `--scoreKillsCsv`). All `run_<id>_score_g0/` folders then share the pool and the scoring mutants, so their
-   random curves are equal and the trees compare directly in `suite_size_summary.csv`.
+   Do the same for the TTC runs. All `run_<id>_score_g0/` folders then share the pool and the scoring mutants
+   with the accident trees' own `run_<id>/`, so their random curves are equal and the trees compare directly
+   in `suite_size_summary.csv`. Any kill file works as `--scoreKillsCsv`: with
+   `postEvaluation/oracle_violations/ttc/violations.csv` the TG and accident trees are scored on TTC
+   (`run_<id>_score_ttc/`), next to the TTC trees' own draws.
 
 ## 10) The whole analysis in one script
 
 Once the evaluation has written `scenario_mutant_outcomes`, `scripts/run_analysis_pipeline.sh` runs sections 6
 to 9 in order:
 1. `exportMutantFailures` and `exportStartScenarioFeatures`
-2. the threshold sweep and the TTC and TG exports
-3. one learner call per oracle (G0, TTC, TG)
-4. the draws of every tree run of each oracle in the database, on their own kills and on the accidents
+2. the threshold sweep, the TTC and TG exports and the two combinations
+3. one learner call per oracle (G0, TTC, TG, TTC_OR_TG, TTC_AND_TG)
+4. the draws of every tree run of each oracle in the database, on their own kills and on each other oracle's
+   kills (`run_<id>_score_<oracle>/`)
+5. `exportDrawReport`, for the page of section 8
 
 The draws cover the runs of earlier learner calls as well (`--oracle=`), so an earlier G0 run and the new one
 are drawn side by side. Earlier runs whose kill data no longer matches are skipped with a warning, which the
@@ -260,7 +292,7 @@ bash scripts/run_analysis_pipeline.sh
 ```
 
 Settings, as environment variables:
-- `ORACLES`: oracles to draw, default `"G0 TTC TG"`; `ORACLES=G0` runs only the accident analysis.
+- `ORACLES`: oracles to draw, default `"G0 TTC TG TTC_OR_TG TTC_AND_TG"`; `ORACLES=G0` runs only the accident analysis.
 - `LEARN_ORACLES`: oracles to learn new trees for, default `$ORACLES`; `LEARN_ORACLES=""` only draws the
   tree runs already in the database.
 - `SKIP_EXPORTS`: `true` skips the exports, the sweep and the violation exports and reuses their files.
@@ -268,6 +300,8 @@ Settings, as environment variables:
 - `PYTHON`: default `python3`.
 - `LEARNER_ARGS`: extra learner arguments, e.g. `"--n-trials 20 --leaf-bounds 16,68"` for a quick run.
 - `DRAW_ARGS`: extra draw arguments, e.g. `"--repetitions=20"`.
+- `SCORE_ORACLES`: oracles every tree is also scored on, default `$ORACLES`; `SCORE_ORACLES=G0` scores only on
+  the accidents.
 
 Each step's output is also written to `postEvaluation/pipeline_logs/<time>/`; the step times and all warnings
 are printed at the end. An oracle that no mutant violates is skipped with a warning (the learner exits with 3

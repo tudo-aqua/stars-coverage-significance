@@ -13,4 +13,7 @@ __pycache__/
 !/postEvaluation/mutant_failures/
 /postEvaluation/mutant_failures/*
 !/postEvaluation/mutant_failures/index.html
+!/postEvaluation/start_scenario_draws/
+/postEvaluation/start_scenario_draws/*
+!/postEvaluation/start_scenario_draws/index.html
 .claude/settings.local.json

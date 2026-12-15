@@ -159,11 +159,23 @@ val exportMutantFailures by
       workingDir = rootProject.projectDir
     }
 
+val exportDrawReport by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Collects the draw results into data.js for postEvaluation/start_scenario_draws/index.html (files only, no database). Args: --drawDir=, --treeDir=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunDrawReportKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 val exportOracleViolations by
     tasks.registering(JavaExec::class) {
       group = "application"
       description =
-          "Writes the (scenario, controller) rows of scenario_mutant_outcomes that violate the TTC or TG oracle to postEvaluation/oracle_violations/<oracle>/. Args: --oracle=ttc|tg, --front=, --rear=, --rearMode=always|after_lane_change, --fromSweep=, --outputDir=."
+          "Writes the (scenario, controller) rows of scenario_mutant_outcomes that violate the TTC or TG oracle to postEvaluation/oracle_violations/<oracle>/; ttc_or_tg and ttc_and_tg combine the two exports without the database. Args: --oracle=ttc|tg|ttc_or_tg|ttc_and_tg, --front=, --rear=, --rearMode=always|after_lane_change, --fromSweep=, --outputDir=."
       dependsOn(tasks.run.get().taskDependencies)
 
       mainClass.set("tools.aqua.stars.coverage.significance.RunOracleViolationExportKt")

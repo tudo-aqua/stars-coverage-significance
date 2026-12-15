@@ -3,7 +3,8 @@ Decision trees on starting scenarios (docs/test-bed-plan.md, steps A.2, A.3 and 
 
 Learns one single-tree LightGBM model per leaf bound on a kill matrix of
 (starting scenario, mutant) pairs and assigns a leaf to every starting scenario. Currently
-implemented: the oracles G0 (accident), TTC and TG ("dangerous distance", D1) and the condition
+implemented: the oracles G0 (accident), TTC and TG ("dangerous distance", D1), their combinations
+TTC_OR_TG and TTC_AND_TG, and the condition
 "full" (train and score on all mutants, D6 step 1, D7).
 
 Inputs (all files, no database reads):
@@ -11,7 +12,8 @@ Inputs (all files, no database reads):
     <outcomes_dir>/controllers.csv                  ./gradlew exportMutantFailures
     kills_file (scenario_config_id, controller_id per violating row, baseline included):
         G0:      <outcomes_dir>/accidents.csv       ./gradlew exportMutantFailures (the default)
-        TTC, TG: <dir>/violations.csv               ./gradlew exportOracleViolations --args="--oracle=..."
+        TTC, TG, TTC_OR_TG, TTC_AND_TG:
+                 <dir>/violations.csv               ./gradlew exportOracleViolations --args="--oracle=..."
                  Its thresholds.json, if present, is copied into the run's config as
                  oracle_thresholds.
 
@@ -67,7 +69,7 @@ import tree_report
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROLE_BASELINE = "baseline"
 ROLE_MUTANT = "mutant"
-ORACLES = ("G0", "TTC", "TG")
+ORACLES = ("G0", "TTC", "TG", "TTC_OR_TG", "TTC_AND_TG")
 
 # Exit code when no training mutant has a kill (e.g. an oracle no run violates): nothing is
 # learned or written. run_analysis_pipeline.sh skips that oracle on this code; every other error

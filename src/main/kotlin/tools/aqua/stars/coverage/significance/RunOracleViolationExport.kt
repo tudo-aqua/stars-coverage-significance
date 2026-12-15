@@ -19,19 +19,23 @@ package tools.aqua.stars.coverage.significance
 
 import java.io.File
 import tools.aqua.stars.coverage.significance.db.DbBootstrap
+import tools.aqua.stars.coverage.significance.postEvaluation.CombinedOracleExport
+import tools.aqua.stars.coverage.significance.postEvaluation.OracleCombination
 import tools.aqua.stars.coverage.significance.postEvaluation.OracleThresholds
 import tools.aqua.stars.coverage.significance.postEvaluation.OracleViolationExport
 import tools.aqua.stars.coverage.significance.postEvaluation.ThresholdSweep
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 
 /**
- * Exports the (scenario, controller) rows that violate the TTC or TG oracle, for the decision trees
- * and the draw experiments.
+ * Exports the (scenario, controller) rows that violate the TTC or TG oracle, or a combination of
+ * the two, for the decision trees and the draw experiments.
  *
- * The database connection comes from the usual `DB_HOST`, `DB_PORT`, ... environment variables.
+ * The database connection comes from the usual `DB_HOST`, `DB_PORT`, ... environment variables. A
+ * combination (`ttc_or_tg`, `ttc_and_tg`) reads only the two exports of its components
+ * ([CombinedOracleExport]) and takes no threshold arguments.
  *
  * @param args
- * - `--oracle=ttc|tg` (required).
+ * - `--oracle=ttc|tg|ttc_or_tg|ttc_and_tg` (required).
  * - `--rearMode=always|after_lane_change` (default `after_lane_change`, D14).
  * - `--fromSweep=true` takes the thresholds of the combined choice in
  *   `postEvaluation/threshold_sweep/chosen.json`; otherwise `--front=` and `--rear=` (defaults
@@ -40,6 +44,12 @@ import tools.aqua.stars.coverage.significance.utils.CliArgs
  */
 fun main(args: Array<String>) {
   val oracle = CliArgs.requireString(args, "oracle").lowercase()
+  val outputDir =
+      CliArgs.optionalString(args, "outputDir") ?: OracleViolationExport.DEFAULT_OUTPUT_DIR
+  OracleCombination.parse(oracle)?.let {
+    CombinedOracleExport.run(it, outputDir)
+    return
+  }
   val rearMode = CliArgs.optionalString(args, "rearMode") ?: OracleViolationExport.DEFAULT_REAR_MODE
   val thresholds =
       if (CliArgs.optionalBoolean(args, "fromSweep", false)) {
@@ -59,7 +69,5 @@ fun main(args: Array<String>) {
             source = if (front == null && rear == null) "default" else "arguments")
       }
   DbBootstrap.connect()
-  OracleViolationExport.run(
-      thresholds,
-      CliArgs.optionalString(args, "outputDir") ?: OracleViolationExport.DEFAULT_OUTPUT_DIR)
+  OracleViolationExport.run(thresholds, outputDir)
 }
