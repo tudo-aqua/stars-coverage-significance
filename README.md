@@ -311,3 +311,18 @@ that, skip what has finished, e.g. after a failed TG learner:
 ```bash
 SKIP_EXPORTS=true LEARN_ORACLES=TG bash scripts/run_analysis_pipeline.sh
 ```
+
+## 11) Inspect one scenario × mutant run
+
+Re-simulates one run exactly like the evaluation worker (reads the database, writes nothing to it):
+
+```bash
+./gradlew --no-daemon runManualReplay --args="--scenarioId=3129 --mutantNumber=1"   # or --mutantId=<mutants.id>
+```
+
+It writes two files to `sumoData/fcdReplay/` (option: `--outputDir`):
+- `scenario_<id>_mutant_<number>.fcd.xml`: replay it in `sumo-gui` from inside `sumoData/fcdReplay` with
+  `python fcdReplay.py -k fcdReplay.sumocfg -f scenario_<id>_mutant_<number>.fcd.xml`.
+- `scenario_<id>_mutant_<number>.values.txt`: one row per tick with ego lane, speed, lane-change window,
+  accident and every TTC/TG value behind the `min_*` columns of `scenario_mutant_outcomes` (`rear_ttc` lists the
+  values of `min_rear_ttc`). The last row holds the minima, which match the stored row.

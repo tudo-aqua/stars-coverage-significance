@@ -132,6 +132,9 @@ class LibsumoDynamicDataCollector(
    * @param mutantNumber The mutant number of [mutantId] (`mutants.mutant_number`), if the caller
    *   already knows it, for example the evaluation worker, which runs one mutant per chunk; `null`
    *   looks it up in the database.
+   * @param fcdOutputFile If not null, SUMO additionally writes an FCD (floating car data) trace of
+   *   this run to this file, for visual playback with `sumoData/fcdReplay/fcdReplay.py` (see
+   *   `RunManualReplay.kt`).
    * @return Collected dynamic data as list of [TimeStep]s.
    */
   fun runGeneratedScenario(
@@ -142,11 +145,12 @@ class LibsumoDynamicDataCollector(
       takeOnlyTicksAtXMillis: Long? = TAKE_ONLY_TICKS_AT_X_MILLIS.toLong(),
       maxLengthOfScenarioInSeconds: Double? = null,
       mutantNumber: Int? = null,
+      fcdOutputFile: Path? = null,
   ): List<TimeStep> {
     lastControllerError = null
 
     val routeId = "r_${scenario.id}"
-    reloadSimulationWithRoute(routeId)
+    reloadSimulationWithRoute(routeId, fcdOutputFile)
 
     // Spawn vehicles from placements
     val placementSpecs = placementSpecsOf(scenario)
@@ -246,8 +250,11 @@ class LibsumoDynamicDataCollector(
     return resultList
   }
 
-  /** Reloads a fresh simulation from the network/vType files and adds a single [routeId]. */
-  internal fun reloadSimulationWithRoute(routeId: String) {
+  /**
+   * Reloads a fresh simulation from the network/vType files and adds a single [routeId], writing an
+   * FCD trace to [fcdOutputFile] if it is not null.
+   */
+  internal fun reloadSimulationWithRoute(routeId: String, fcdOutputFile: Path? = null) {
     Simulation.preloadLibraries()
 
     val baseArgs =
@@ -267,8 +274,16 @@ class LibsumoDynamicDataCollector(
             "--no-warnings",
             "--collision.action",
             "warn")
+    val fcdArgs =
+        fcdOutputFile?.let {
+          listOf(
+              "--fcd-output",
+              it.toAbsolutePath().toString(),
+              "--fcd-output.attributes",
+              "x,y,z,angle,speed,acceleration")
+        } ?: emptyList()
 
-    Simulation.load(StringVector(baseArgs.toTypedArray()))
+    Simulation.load(StringVector((baseArgs + fcdArgs).toTypedArray()))
 
     Route.add(routeId, StringVector(routeEdges.toTypedArray())) // route add semantics
   }

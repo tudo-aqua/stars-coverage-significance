@@ -207,4 +207,16 @@ val runStartScenarioDraws by
       workingDir = rootProject.projectDir
     }
 
+val runManualReplay by
+    tasks.registering(JavaExec::class) {
+      group = "application"
+      description =
+          "Re-simulates one (scenario, mutant) run: writes an FCD trace for sumoData/fcdReplay/fcdReplay.py and the per-tick TTC/TG values behind the min_* columns of scenario_mutant_outcomes to sumoData/fcdReplay/. Args: --scenarioId=, --mutantNumber= or --mutantId=, --outputDir=."
+      dependsOn(tasks.run.get().taskDependencies)
+
+      mainClass.set("tools.aqua.stars.coverage.significance.RunManualReplayKt")
+      classpath = sourceSets.main.get().runtimeClasspath
+      workingDir = rootProject.projectDir
+    }
+
 kotlin { jvmToolchain(21) }

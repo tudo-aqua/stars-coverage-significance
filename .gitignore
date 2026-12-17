@@ -8,6 +8,10 @@ __pycache__/
 
 /sumoData/*
 !/sumoData/experiment
+!/sumoData/fcdReplay
+/sumoData/fcdReplay/*
+!/sumoData/fcdReplay/fcdReplay.py
+!/sumoData/fcdReplay/fcdReplay.sumocfg
 
 /postEvaluation/*
 !/postEvaluation/mutant_failures/

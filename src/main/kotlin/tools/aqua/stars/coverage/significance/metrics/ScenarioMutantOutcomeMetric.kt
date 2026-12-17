@@ -69,7 +69,13 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
 
   private val outcomes = mutableMapOf<Key, RunningOutcome>()
 
-  override fun evaluate(tick: TimeStep): Any? {
+  /**
+   * Folds [tick] into its run's outcome.
+   *
+   * @return The tick's own values behind the `min_*` columns (STARS ignores it; the manual replay
+   *   export in `RunManualReplay.kt` prints it).
+   */
+  override fun evaluate(tick: TimeStep): TickValues {
     val mutantId = checkNotNull(tick.mutantId) { "Tick mutantId is null." }
     val outcome = outcomes.getOrPut(Key(tick.scenarioConfigId, mutantId)) { RunningOutcome() }
     outcome.nTicks++
@@ -85,53 +91,58 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
         }
     outcome.lastEgoLane = egoLane
 
-    if (tick.collisionsInTick.any {
-      it.colliderVehicle.vehicleId == tick.ego.vehicleId ||
-          it.victimVehicle.vehicleId == tick.ego.vehicleId
-    }) {
+    val egoInAccident =
+        tick.collisionsInTick.any {
+          it.colliderVehicle.vehicleId == tick.ego.vehicleId ||
+              it.victimVehicle.vehicleId == tick.ego.vehicleId
+        }
+    if (egoInAccident) {
       outcome.accidentAny = true
       if (outcome.firstAccidentTick == null) outcome.firstAccidentTick = tick.tickTimeMillis
     }
 
     val d = tick.egoSurroundingVehicleDistances
     val egoSpeed = tick.ego.speedMetersPerSecond
+    val rearTtc = ttcBehind(d?.rearMeters, d?.rearSpeedMps, egoSpeed)
+    val rearTg = tgNeighbor(d?.rearMeters, d?.rearSpeedMps)
+    val v =
+        TickValues(
+            tickTimeMillis = tick.tickTimeMillis,
+            egoLane = egoLane,
+            egoSpeedMps = egoSpeed,
+            inLaneChangeWindow = afterLc,
+            egoInAccident = egoInAccident,
+            frontTtc = ttcAhead(d?.frontMeters, d?.frontSpeedMps, egoSpeed),
+            frontTg = tgEgo(d?.frontMeters, egoSpeed),
+            rearTtc = rearTtc,
+            rearTg = rearTg,
+            rearTtcAfterLc = rearTtc.takeIf { afterLc },
+            rearTgAfterLc = rearTg.takeIf { afterLc },
+            frontLeftTtc = ttcAhead(d?.frontLeftMeters, d?.frontLeftSpeedMps, egoSpeed),
+            frontLeftTg = tgEgo(d?.frontLeftMeters, egoSpeed),
+            frontRightTtc = ttcAhead(d?.frontRightMeters, d?.frontRightSpeedMps, egoSpeed),
+            frontRightTg = tgEgo(d?.frontRightMeters, egoSpeed),
+            rearLeftTtc = ttcBehind(d?.rearLeftMeters, d?.rearLeftSpeedMps, egoSpeed),
+            rearLeftTg = tgNeighbor(d?.rearLeftMeters, d?.rearLeftSpeedMps),
+            rearRightTtc = ttcBehind(d?.rearRightMeters, d?.rearRightSpeedMps, egoSpeed),
+            rearRightTg = tgNeighbor(d?.rearRightMeters, d?.rearRightSpeedMps),
+        )
 
-    outcome.minFrontTtc =
-        minOfNullable(outcome.minFrontTtc, ttcAhead(d?.frontMeters, d?.frontSpeedMps, egoSpeed))
-    outcome.minFrontTg = minOfNullable(outcome.minFrontTg, tgEgo(d?.frontMeters, egoSpeed))
-    outcome.minRearTtc =
-        minOfNullable(outcome.minRearTtc, ttcBehind(d?.rearMeters, d?.rearSpeedMps, egoSpeed))
-    outcome.minRearTg = minOfNullable(outcome.minRearTg, tgNeighbor(d?.rearMeters, d?.rearSpeedMps))
-    outcome.minFrontLeftTtc =
-        minOfNullable(
-            outcome.minFrontLeftTtc, ttcAhead(d?.frontLeftMeters, d?.frontLeftSpeedMps, egoSpeed))
-    outcome.minFrontLeftTg =
-        minOfNullable(outcome.minFrontLeftTg, tgEgo(d?.frontLeftMeters, egoSpeed))
-    outcome.minFrontRightTtc =
-        minOfNullable(
-            outcome.minFrontRightTtc,
-            ttcAhead(d?.frontRightMeters, d?.frontRightSpeedMps, egoSpeed))
-    outcome.minFrontRightTg =
-        minOfNullable(outcome.minFrontRightTg, tgEgo(d?.frontRightMeters, egoSpeed))
-    outcome.minRearLeftTtc =
-        minOfNullable(
-            outcome.minRearLeftTtc, ttcBehind(d?.rearLeftMeters, d?.rearLeftSpeedMps, egoSpeed))
-    outcome.minRearLeftTg =
-        minOfNullable(outcome.minRearLeftTg, tgNeighbor(d?.rearLeftMeters, d?.rearLeftSpeedMps))
-    outcome.minRearRightTtc =
-        minOfNullable(
-            outcome.minRearRightTtc, ttcBehind(d?.rearRightMeters, d?.rearRightSpeedMps, egoSpeed))
-    outcome.minRearRightTg =
-        minOfNullable(outcome.minRearRightTg, tgNeighbor(d?.rearRightMeters, d?.rearRightSpeedMps))
-
-    if (afterLc) {
-      outcome.minRearTtcAfterLc =
-          minOfNullable(
-              outcome.minRearTtcAfterLc, ttcBehind(d?.rearMeters, d?.rearSpeedMps, egoSpeed))
-      outcome.minRearTgAfterLc =
-          minOfNullable(outcome.minRearTgAfterLc, tgNeighbor(d?.rearMeters, d?.rearSpeedMps))
-    }
-    return null
+    outcome.minFrontTtc = minOfNullable(outcome.minFrontTtc, v.frontTtc)
+    outcome.minFrontTg = minOfNullable(outcome.minFrontTg, v.frontTg)
+    outcome.minRearTtc = minOfNullable(outcome.minRearTtc, v.rearTtc)
+    outcome.minRearTg = minOfNullable(outcome.minRearTg, v.rearTg)
+    outcome.minRearTtcAfterLc = minOfNullable(outcome.minRearTtcAfterLc, v.rearTtcAfterLc)
+    outcome.minRearTgAfterLc = minOfNullable(outcome.minRearTgAfterLc, v.rearTgAfterLc)
+    outcome.minFrontLeftTtc = minOfNullable(outcome.minFrontLeftTtc, v.frontLeftTtc)
+    outcome.minFrontLeftTg = minOfNullable(outcome.minFrontLeftTg, v.frontLeftTg)
+    outcome.minFrontRightTtc = minOfNullable(outcome.minFrontRightTtc, v.frontRightTtc)
+    outcome.minFrontRightTg = minOfNullable(outcome.minFrontRightTg, v.frontRightTg)
+    outcome.minRearLeftTtc = minOfNullable(outcome.minRearLeftTtc, v.rearLeftTtc)
+    outcome.minRearLeftTg = minOfNullable(outcome.minRearLeftTg, v.rearLeftTg)
+    outcome.minRearRightTtc = minOfNullable(outcome.minRearRightTtc, v.rearRightTtc)
+    outcome.minRearRightTg = minOfNullable(outcome.minRearRightTg, v.rearRightTg)
+    return v
   }
 
   /** Writes the outcomes of all runs of this evaluation (one chunk) in a single transaction. */
@@ -193,6 +204,73 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
         b == null -> a
         else -> minOf(a, b)
       }
+
+  /**
+   * The values of one tick that the `min_*` columns of `scenario_mutant_outcomes` are the minimum
+   * of; `null` where the value is not finite (see [SurroundingTimes]).
+   *
+   * @property tickTimeMillis Simulation time of the tick.
+   * @property egoLane Lane index of the ego.
+   * @property egoSpeedMps Speed of the ego (m/s).
+   * @property inLaneChangeWindow Whether the tick lies within [LC_WINDOW_TICKS] after an ego lane
+   *   change; only then are [rearTtcAfterLc] and [rearTgAfterLc] set.
+   * @property egoInAccident Whether the ego collides in this tick.
+   * @property frontTtc This tick's value of `min_front_ttc`.
+   * @property frontTg This tick's value of `min_front_tg`.
+   * @property rearTtc This tick's value of `min_rear_ttc`.
+   * @property rearTg This tick's value of `min_rear_tg`.
+   * @property rearTtcAfterLc This tick's value of `min_rear_ttc_after_lc`.
+   * @property rearTgAfterLc This tick's value of `min_rear_tg_after_lc`.
+   * @property frontLeftTtc This tick's value of `min_front_left_ttc`.
+   * @property frontLeftTg This tick's value of `min_front_left_tg`.
+   * @property frontRightTtc This tick's value of `min_front_right_ttc`.
+   * @property frontRightTg This tick's value of `min_front_right_tg`.
+   * @property rearLeftTtc This tick's value of `min_rear_left_ttc`.
+   * @property rearLeftTg This tick's value of `min_rear_left_tg`.
+   * @property rearRightTtc This tick's value of `min_rear_right_ttc`.
+   * @property rearRightTg This tick's value of `min_rear_right_tg`.
+   */
+  data class TickValues(
+      val tickTimeMillis: Long,
+      val egoLane: Int,
+      val egoSpeedMps: Float,
+      val inLaneChangeWindow: Boolean,
+      val egoInAccident: Boolean,
+      val frontTtc: Float?,
+      val frontTg: Float?,
+      val rearTtc: Float?,
+      val rearTg: Float?,
+      val rearTtcAfterLc: Float?,
+      val rearTgAfterLc: Float?,
+      val frontLeftTtc: Float?,
+      val frontLeftTg: Float?,
+      val frontRightTtc: Float?,
+      val frontRightTg: Float?,
+      val rearLeftTtc: Float?,
+      val rearLeftTg: Float?,
+      val rearRightTtc: Float?,
+      val rearRightTg: Float?,
+  ) {
+    /** The TTC/TG values keyed by their column name without the `min_` prefix, in table order. */
+    val timeValues: List<Pair<String, Float?>>
+      get() =
+          listOf(
+              "front_ttc" to frontTtc,
+              "front_tg" to frontTg,
+              "rear_ttc" to rearTtc,
+              "rear_tg" to rearTg,
+              "rear_ttc_after_lc" to rearTtcAfterLc,
+              "rear_tg_after_lc" to rearTgAfterLc,
+              "front_left_ttc" to frontLeftTtc,
+              "front_left_tg" to frontLeftTg,
+              "front_right_ttc" to frontRightTtc,
+              "front_right_tg" to frontRightTg,
+              "rear_left_ttc" to rearLeftTtc,
+              "rear_left_tg" to rearLeftTg,
+              "rear_right_ttc" to rearRightTtc,
+              "rear_right_tg" to rearRightTg,
+          )
+  }
 
   companion object {
     /**

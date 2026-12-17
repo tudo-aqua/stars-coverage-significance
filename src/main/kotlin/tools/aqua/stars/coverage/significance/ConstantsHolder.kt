@@ -21,6 +21,8 @@ package tools.aqua.stars.coverage.significance
 const val BASE_DIR = "sumoData"
 /** Directory paths for grid traffic scenarios. */
 const val EXPERIMENT_DIR = "$BASE_DIR/experiment"
+/** Directory of the FCD replay script and config, and default output of `RunManualReplay.kt`. */
+const val FCD_DIR = "$BASE_DIR/fcdReplay"
 /** Name of the network file. */
 const val NETWORK_FILE_NAME = "gridHighway.net.xml"
 /** Number of parallel threads to use for experiment runs. */
