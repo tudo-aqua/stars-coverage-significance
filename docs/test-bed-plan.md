@@ -84,6 +84,7 @@ scenarios.
 | P4 | Oracles use only the vehicle in front and behind on the ego's lane; neighbouring lanes stay tree input | Implement |
 | P5 | TTC and TG thresholds are chosen by a sweep that uses only the baseline (step A.2a): per oracle and side, the largest threshold where the baseline violates at most 5% of scenarios. Mutant data does not enter the choice (Till, 2026-11-17) | Implement; `max_pool_loss = 0.05` as a parameter |
 | P6 | Front and rear thresholds are separate parameters: `ttc_front`, `ttc_rear`, `tg_front`, `tg_rear` (Till, 2026-11-17) | Implement; equal front and rear values unless the sweep picks otherwise |
+| P7 | Lane-change oracle `LC` (Till, 2026-12-18), absolute per run like TTC and TG (D9 stays downstream). At every ego lane change, from the tick before it: the time gap to the target lane (`min_lc_target_tg_s`) OR the bumper clearance to the far lane beyond it (`min_lc_far_gap_m`, 0 when overlapping; the simultaneous merge of all v2 accidents, `NOTES.md`). Also recorded, not in the oracle by default: the far clearance counting only vehicles whose blinker points at the target lane (`min_lc_far_signal_gap_m`, rear mode `signalled`), the clearance to signalling cut-ins next to the ego (`min_cut_in_signal_*`) and `n_other_lane_changes`. Needs the re-evaluation | Implement; target 0.8 s, far 10 m (the supervisor corridor's smaller side in bumper clearance), rear mode `always`; all swept and configurable |
 
 ### Still open (parameters, with suggested defaults)
 
@@ -173,9 +174,10 @@ scenario, in four switchable groups:
 - `ego`: lane, speed, lanes to the left and right.
 - `relative-kinematics`: per ego-relative slot (rear, beside, front × lane offset −2 to +2): present, speed
   difference, gap.
-- `relative-time-gaps`: TTC and TG for the rear and front slots, with the definitions of
+- `relative-time-gaps`: TTC and TG for every slot, with the definitions of
   `ScenarioMutantOutcomeMetric`. A present vehicle that is not closing in gets the TTC `--ttcNotClosing`
-  (default 1e4 s), so it differs from "no vehicle" (empty).
+  (default 1e4 s), so it differs from "no vehicle" (empty). Since 2026-12-18 the beside slots have them too:
+  bumper clearance, 0 (TTC and TG 0) when the boxes overlap, otherwise ahead or behind by the offset's sign.
 - `raw-grid` (O6): the speed of each of the nine absolute cells.
 
 The TSC classes of this step are still open.

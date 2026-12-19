@@ -246,8 +246,18 @@ Everything reads the existing `scenario_mutant_outcomes`; no new simulation is n
    ./gradlew --no-daemon exportOracleViolations --args="--oracle=ttc_and_tg"
    ```
 
+   The lane-change oracle `lc` (P7) reads the values taken at each ego lane change. A run violates it when
+   the time gap to the target lane is below `--front=` (default 0.8 s), or the bumper clearance to the far
+   lane beyond it is below `--rear=` (default 10 m). `--rearMode=signalled` counts only far-lane cars whose
+   blinker points at the target lane (default `always`). The columns exist only in runs evaluated since
+   2026-12-18.
+
+   ```bash
+   ./gradlew --no-daemon exportOracleViolations --args="--oracle=lc"
+   ```
+
 3. Learn the trees (section 7) with the configs of each oracle (`config.full.ttc.json`, `config.full.tg.json`,
-   `config.full.ttc_or_tg.json`, `config.full.ttc_and_tg.json`). Note the printed run ids.
+   `config.full.ttc_or_tg.json`, `config.full.ttc_and_tg.json`, `config.full.lc.json`). Note the printed run ids.
 
    ```bash
    python scripts/start_scenario_trees/learn_start_scenario_trees.py --config scripts/start_scenario_trees/config.full.ttc.json
@@ -278,7 +288,7 @@ Once the evaluation has written `scenario_mutant_outcomes`, `scripts/run_analysi
 to 9 in order:
 1. `exportMutantFailures` and `exportStartScenarioFeatures`
 2. the threshold sweep, the TTC and TG exports and the two combinations
-3. one learner call per oracle (G0, TTC, TG, TTC_OR_TG, TTC_AND_TG)
+3. one learner call per oracle (G0, TTC, TG, TTC_OR_TG, TTC_AND_TG, LC)
 4. the draws of every tree run of each oracle in the database, on their own kills and on each other oracle's
    kills (`run_<id>_score_<oracle>/`)
 5. `exportDrawReport`, for the page of section 8
@@ -292,7 +302,7 @@ bash scripts/run_analysis_pipeline.sh
 ```
 
 Settings, as environment variables:
-- `ORACLES`: oracles to draw, default `"G0 TTC TG TTC_OR_TG TTC_AND_TG"`; `ORACLES=G0` runs only the accident analysis.
+- `ORACLES`: oracles to draw, default `"G0 TTC TG TTC_OR_TG TTC_AND_TG LC"`; `ORACLES=G0` runs only the accident analysis.
 - `LEARN_ORACLES`: oracles to learn new trees for, default `$ORACLES`; `LEARN_ORACLES=""` only draws the
   tree runs already in the database.
 - `SKIP_EXPORTS`: `true` skips the exports, the sweep and the violation exports and reuses their files.

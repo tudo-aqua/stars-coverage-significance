@@ -30,6 +30,11 @@ import tools.aqua.stars.data.sumo.dataclasses.dynamicData.Vehicle
  * Computes one [ScenarioMutantOutcomeEntry] per `(scenarioConfigId, mutantId)` run directly from
  * the tick stream, and writes it in [postEvaluate] — no per-tick row is ever persisted.
  *
+ * Besides the car-following values (TTC and TG to the six neighbour cells), it folds the
+ * lane-change values of [LaneChangeClearance]: the clearance at each ego lane change to the target
+ * lane and to the far lane beyond it (with and without a blinker toward the target lane), and the
+ * clearance to vehicles next to the ego that signal a cut-in.
+ *
  * G0 ("accident") is read straight off [TimeStep.collisionsInTick]; it doesn't need the TSC/monitor
  * machinery (the TSC is a later-stage concern, used to classify starting scenarios, not to compute
  * this outcome). The other oracles (G1-G4, I1, I2) stay computed downstream from the stored min
@@ -61,10 +66,20 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
     var minRearLeftTg: Float? = null
     var minRearRightTtc: Float? = null
     var minRearRightTg: Float? = null
+    var minLcTargetGap: Float? = null
+    var minLcTargetTg: Float? = null
+    var minLcFarGap: Float? = null
+    var minLcFarTg: Float? = null
+    var minLcFarSignalGap: Float? = null
+    var minCutInSignalGap: Float? = null
+    var minCutInSignalTg: Float? = null
     var nLaneChanges = 0L
+    var nOtherLaneChanges = 0L
     var nTicks = 0L
     var lastEgoLane: Int? = null
     var lastLaneChangeStep: Long? = null
+    /** The vehicles of the previous tick: the decision state of a lane change. */
+    var previousVehicles: List<Vehicle> = emptyList()
   }
 
   private val outcomes = mutableMapOf<Key, RunningOutcome>()
@@ -81,8 +96,10 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
     outcome.nTicks++
 
     val egoLane = tick.ego.currentLane.laneIndex
+    val previousEgoLane = outcome.lastEgoLane
+    val laneChanged = previousEgoLane != null && egoLane != previousEgoLane
     val afterLc =
-        if (outcome.lastEgoLane != null && egoLane != outcome.lastEgoLane) {
+        if (laneChanged) {
           outcome.nLaneChanges++
           outcome.lastLaneChangeStep = outcome.nTicks
           true
@@ -90,6 +107,27 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
           outcome.lastLaneChangeStep?.let { outcome.nTicks - it <= LC_WINDOW_TICKS } ?: false
         }
     outcome.lastEgoLane = egoLane
+
+    val previous = outcome.previousVehicles
+    val previousEgo = previous.firstOrNull { it.vehicleId == tick.ego.vehicleId }
+    val atLc =
+        if (laneChanged && previousEgo != null) {
+          LaneChangeClearance.atLaneChange(
+              ego = previousEgo,
+              others = previous.filter { it.vehicleId != previousEgo.vehicleId },
+              fromLane = checkNotNull(previousEgoLane),
+              toLane = egoLane)
+        } else null
+    val previousLanes = previous.associate { it.vehicleId to it.currentLane.laneIndex }
+    val otherLaneChanges =
+        tick.nonEgoVehicles.count {
+          val lane = it.currentLane.laneIndex
+          val before = previousLanes[it.vehicleId]
+          before != null && before != lane && lane - egoLane in -1..1
+        }
+    outcome.nOtherLaneChanges += otherLaneChanges
+    outcome.previousVehicles = tick.vehiclesInTick
+    val cutIns = LaneChangeClearance.signallingCutIns(tick.ego, tick.nonEgoVehicles)
 
     val egoInAccident =
         tick.collisionsInTick.any {
@@ -126,6 +164,19 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
             rearLeftTg = tgNeighbor(d?.rearLeftMeters, d?.rearLeftSpeedMps),
             rearRightTtc = ttcBehind(d?.rearRightMeters, d?.rearRightSpeedMps, egoSpeed),
             rearRightTg = tgNeighbor(d?.rearRightMeters, d?.rearRightSpeedMps),
+            lcTargetGap = atLc?.targetGapMeters?.toFloat(),
+            lcTargetTg = atLc?.targetTgSeconds?.toFloat(),
+            lcFarGap = atLc?.farGapMeters?.toFloat(),
+            lcFarTg = atLc?.farTgSeconds?.toFloat(),
+            lcFarSignalGap = atLc?.farSignalGapMeters?.toFloat(),
+            cutInSignalGap =
+                cutIns.minOfOrNull { LaneChangeClearance.clearance(tick.ego, it) }?.toFloat(),
+            cutInSignalTg =
+                cutIns
+                    .mapNotNull { LaneChangeClearance.timeGap(tick.ego, it) }
+                    .minOrNull()
+                    ?.toFloat(),
+            otherLaneChanges = otherLaneChanges,
         )
 
     outcome.minFrontTtc = minOfNullable(outcome.minFrontTtc, v.frontTtc)
@@ -142,6 +193,13 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
     outcome.minRearLeftTg = minOfNullable(outcome.minRearLeftTg, v.rearLeftTg)
     outcome.minRearRightTtc = minOfNullable(outcome.minRearRightTtc, v.rearRightTtc)
     outcome.minRearRightTg = minOfNullable(outcome.minRearRightTg, v.rearRightTg)
+    outcome.minLcTargetGap = minOfNullable(outcome.minLcTargetGap, v.lcTargetGap)
+    outcome.minLcTargetTg = minOfNullable(outcome.minLcTargetTg, v.lcTargetTg)
+    outcome.minLcFarGap = minOfNullable(outcome.minLcFarGap, v.lcFarGap)
+    outcome.minLcFarTg = minOfNullable(outcome.minLcFarTg, v.lcFarTg)
+    outcome.minLcFarSignalGap = minOfNullable(outcome.minLcFarSignalGap, v.lcFarSignalGap)
+    outcome.minCutInSignalGap = minOfNullable(outcome.minCutInSignalGap, v.cutInSignalGap)
+    outcome.minCutInSignalTg = minOfNullable(outcome.minCutInSignalTg, v.cutInSignalTg)
     return v
   }
 
@@ -168,7 +226,15 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
               minRearLeftTg = outcome.minRearLeftTg,
               minRearRightTtc = outcome.minRearRightTtc,
               minRearRightTg = outcome.minRearRightTg,
+              minLcTargetGap = outcome.minLcTargetGap,
+              minLcTargetTg = outcome.minLcTargetTg,
+              minLcFarGap = outcome.minLcFarGap,
+              minLcFarTg = outcome.minLcFarTg,
+              minLcFarSignalGap = outcome.minLcFarSignalGap,
+              minCutInSignalGap = outcome.minCutInSignalGap,
+              minCutInSignalTg = outcome.minCutInSignalTg,
               nLaneChanges = outcome.nLaneChanges,
+              nOtherLaneChanges = outcome.nOtherLaneChanges,
               nTicks = outcome.nTicks,
               nRuns = 1L,
               lcWindowTicks = LC_WINDOW_TICKS.toInt())
@@ -207,7 +273,9 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
 
   /**
    * The values of one tick that the `min_*` columns of `scenario_mutant_outcomes` are the minimum
-   * of; `null` where the value is not finite (see [SurroundingTimes]).
+   * of; `null` where the value is not finite (see [SurroundingTimes]) or, for the lane-change
+   * values, where the tick has no ego lane change or no vehicle on that lane (see
+   * [LaneChangeClearance]).
    *
    * @property tickTimeMillis Simulation time of the tick.
    * @property egoLane Lane index of the ego.
@@ -229,6 +297,16 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
    * @property rearLeftTg This tick's value of `min_rear_left_tg`.
    * @property rearRightTtc This tick's value of `min_rear_right_ttc`.
    * @property rearRightTg This tick's value of `min_rear_right_tg`.
+   * @property lcTargetGap This tick's value of `min_lc_target_gap_m`; set only on the tick at which
+   *   the ego's lane differs from the previous tick, from the vehicles of the previous tick.
+   * @property lcTargetTg This tick's value of `min_lc_target_tg_s`, like [lcTargetGap].
+   * @property lcFarGap This tick's value of `min_lc_far_gap_m`, like [lcTargetGap].
+   * @property lcFarTg This tick's value of `min_lc_far_tg_s`, like [lcTargetGap].
+   * @property lcFarSignalGap This tick's value of `min_lc_far_signal_gap_m`, like [lcTargetGap].
+   * @property cutInSignalGap This tick's value of `min_cut_in_signal_gap_m`.
+   * @property cutInSignalTg This tick's value of `min_cut_in_signal_tg_s`.
+   * @property otherLaneChanges Lane changes of other vehicles in this tick that end within one lane
+   *   of the ego; their sum is `n_other_lane_changes`.
    */
   data class TickValues(
       val tickTimeMillis: Long,
@@ -250,8 +328,19 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
       val rearLeftTg: Float?,
       val rearRightTtc: Float?,
       val rearRightTg: Float?,
+      val lcTargetGap: Float? = null,
+      val lcTargetTg: Float? = null,
+      val lcFarGap: Float? = null,
+      val lcFarTg: Float? = null,
+      val lcFarSignalGap: Float? = null,
+      val cutInSignalGap: Float? = null,
+      val cutInSignalTg: Float? = null,
+      val otherLaneChanges: Int = 0,
   ) {
-    /** The TTC/TG values keyed by their column name without the `min_` prefix, in table order. */
+    /**
+     * The minimised values keyed by their column name without the `min_` prefix, in table order.
+     * Names ending in `_m` are metres, all others seconds.
+     */
     val timeValues: List<Pair<String, Float?>>
       get() =
           listOf(
@@ -269,6 +358,13 @@ class ScenarioMutantOutcomeMetric(override val dependsOn: Any? = null) :
               "rear_left_tg" to rearLeftTg,
               "rear_right_ttc" to rearRightTtc,
               "rear_right_tg" to rearRightTg,
+              "lc_target_gap_m" to lcTargetGap,
+              "lc_target_tg_s" to lcTargetTg,
+              "lc_far_gap_m" to lcFarGap,
+              "lc_far_tg_s" to lcFarTg,
+              "lc_far_signal_gap_m" to lcFarSignalGap,
+              "cut_in_signal_gap_m" to cutInSignalGap,
+              "cut_in_signal_tg_s" to cutInSignalTg,
           )
   }
 

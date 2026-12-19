@@ -62,7 +62,15 @@ object ScenarioMutantOutcomesRepository {
             this[ScenarioMutantOutcomesTable.minRearLeftTg] = entry.minRearLeftTg
             this[ScenarioMutantOutcomesTable.minRearRightTtc] = entry.minRearRightTtc
             this[ScenarioMutantOutcomesTable.minRearRightTg] = entry.minRearRightTg
+            this[ScenarioMutantOutcomesTable.minLcTargetGap] = entry.minLcTargetGap
+            this[ScenarioMutantOutcomesTable.minLcTargetTg] = entry.minLcTargetTg
+            this[ScenarioMutantOutcomesTable.minLcFarGap] = entry.minLcFarGap
+            this[ScenarioMutantOutcomesTable.minLcFarTg] = entry.minLcFarTg
+            this[ScenarioMutantOutcomesTable.minLcFarSignalGap] = entry.minLcFarSignalGap
+            this[ScenarioMutantOutcomesTable.minCutInSignalGap] = entry.minCutInSignalGap
+            this[ScenarioMutantOutcomesTable.minCutInSignalTg] = entry.minCutInSignalTg
             this[ScenarioMutantOutcomesTable.nLaneChanges] = entry.nLaneChanges
+            this[ScenarioMutantOutcomesTable.nOtherLaneChanges] = entry.nOtherLaneChanges
             this[ScenarioMutantOutcomesTable.nTicks] = entry.nTicks
             this[ScenarioMutantOutcomesTable.nRuns] = entry.nRuns
             this[ScenarioMutantOutcomesTable.lcWindowTicks] = entry.lcWindowTicks

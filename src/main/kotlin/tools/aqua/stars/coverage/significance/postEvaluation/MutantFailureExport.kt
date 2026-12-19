@@ -209,6 +209,9 @@ object MutantFailureExport {
       val minFrontTg: Float?,
       val minRearTtcAfterLc: Float?,
       val minRearTgAfterLc: Float?,
+      val minLcTargetTg: Float?,
+      val minLcFarGap: Float?,
+      val minLcFarSignalGap: Float?,
   )
 
   /** Rows per controller, in one grouped scan of the whole table. */
@@ -231,6 +234,9 @@ object MutantFailureExport {
             t.minFrontTg,
             t.minRearTtcAfterLc,
             t.minRearTgAfterLc,
+            t.minLcTargetTg,
+            t.minLcFarGap,
+            t.minLcFarSignalGap,
         )
         .where { t.accidentAny eq true }
         .fetchSize(FETCH_SIZE)
@@ -245,6 +251,9 @@ object MutantFailureExport {
               minFrontTg = it[t.minFrontTg],
               minRearTtcAfterLc = it[t.minRearTtcAfterLc],
               minRearTgAfterLc = it[t.minRearTgAfterLc],
+              minLcTargetTg = it[t.minLcTargetTg],
+              minLcFarGap = it[t.minLcFarGap],
+              minLcFarSignalGap = it[t.minLcFarSignalGap],
           )
         }
   }
@@ -371,7 +380,10 @@ object MutantFailureExport {
                     "min_front_ttc",
                     "min_front_tg",
                     "min_rear_ttc_after_lc",
-                    "min_rear_tg_after_lc"),
+                    "min_rear_tg_after_lc",
+                    "min_lc_target_tg_s",
+                    "min_lc_far_gap_m",
+                    "min_lc_far_signal_gap_m"),
                 accidentRows.map {
                   listOf(
                       it.scenarioId,
@@ -382,7 +394,10 @@ object MutantFailureExport {
                       it.minFrontTtc,
                       it.minFrontTg,
                       it.minRearTtcAfterLc,
-                      it.minRearTgAfterLc)
+                      it.minRearTgAfterLc,
+                      it.minLcTargetTg,
+                      it.minLcFarGap,
+                      it.minLcFarSignalGap)
                 }))
     File(dir, "scenarios.csv")
         .writeText(

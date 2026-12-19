@@ -23,6 +23,7 @@ import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.zip.GZIPOutputStream
+import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.ResultRow
@@ -81,10 +82,11 @@ data class StartScenarioFeatureInfo(
  *   beside it is the signed offset of the front bumpers (positive when the vehicle is further
  *   ahead). All fields of a slot whose lane does not exist are empty, so `present` is 1, 0 or
  *   empty.
- * - `relative-time-gaps`: TTC and time gap for the rear and front slots, as defined in
- *   [SurroundingTimes]. A present vehicle that is not closing in gets the TTC
- *   [ttcNotClosingSeconds] instead of an empty field, so that a tree can tell it apart from "no
- *   vehicle".
+ * - `relative-time-gaps`: TTC and time gap for every slot, as defined in [SurroundingTimes]. A
+ *   present vehicle that is not closing in gets the TTC [ttcNotClosingSeconds] instead of an empty
+ *   field, so that a tree can tell it apart from "no vehicle". A beside vehicle uses its bumper
+ *   clearance, `0` when the boxes overlap (TTC and time gap `0`, as in the trace metric); with a
+ *   clearance it counts as ahead or behind by the sign of its offset.
  * - `raw-grid`: the start speed (km/h) of each of the nine absolute cells, empty when the cell is
  *   empty and for the ego's own cell (`ego_lane` tells those apart).
  *
@@ -120,7 +122,6 @@ object StartScenarioFeatureExport {
   /** A position relative to the ego: grid row and lane offset (positive is left). */
   private data class Slot(val row: Int, val offset: Int) {
     val name: String = "${rowNames.getValue(row)}_${offsetNames.getValue(offset)}"
-    val hasTimes: Boolean = row != MIDDLE_ROW
   }
 
   private val slots: List<Slot> =
@@ -139,10 +140,7 @@ object StartScenarioFeatureExport {
               slots.flatMap {
                 listOf("${it.name}_present", "${it.name}_speed_diff_mps", "${it.name}_gap_m")
               },
-          "relative-time-gaps" to
-              slots
-                  .filter { it.hasTimes }
-                  .flatMap { listOf("${it.name}_ttc_s", "${it.name}_tg_s") },
+          "relative-time-gaps" to slots.flatMap { listOf("${it.name}_ttc_s", "${it.name}_tg_s") },
           "raw-grid" to
               (BOTTOM_ROW..TOP_ROW).flatMap { row ->
                 (RIGHT_LANE..LEFT_LANE).map { lane ->
@@ -221,15 +219,46 @@ object StartScenarioFeatureExport {
         .toList()
   }
 
-  /** Turns one row of [ScenarioStartingConfigurationTable] into one CSV line. */
-  private class FeatureCalculator(
+  /**
+   * Turns one row of [ScenarioStartingConfigurationTable] into one CSV line.
+   *
+   * @property ttcNotClosingSeconds TTC written for a present vehicle that is not closing in.
+   * @property vehicleLengthMeters Vehicle length for the bumper gaps.
+   */
+  internal class FeatureCalculator(
       private val ttcNotClosingSeconds: Double,
       private val vehicleLengthMeters: Double,
   ) {
     private val sc = ScenarioStartingConfigurationTable
 
-    /** A vehicle of a cell: front-bumper position and speed. */
-    private data class Car(val positionMeters: Double, val speedMps: Double)
+    /**
+     * A vehicle of a cell.
+     *
+     * @property positionMeters Front-bumper position (m).
+     * @property speedMps Speed (m/s).
+     */
+    internal data class Car(val positionMeters: Double, val speedMps: Double)
+
+    /**
+     * The `relative-kinematics` and `relative-time-gaps` values of one scenario.
+     *
+     * @param cars The vehicle of each grid cell (index [cellIndex]), `null` for an empty cell.
+     * @param egoLane The ego's lane; the ego sits in the middle row.
+     * @return The values by column name; `null` is an empty field.
+     */
+    internal fun relativeFeatures(cars: List<Car?>, egoLane: Int): Map<String, Any?> {
+      val ego = checkNotNull(cars[cellIndex(MIDDLE_ROW, egoLane)])
+      val values = mutableMapOf<String, Any?>()
+      for (slot in slots) {
+        val v = slotValues(slot, egoLane, ego, cars)
+        values["${slot.name}_present"] = v.present
+        values["${slot.name}_speed_diff_mps"] = v.speedDiff
+        values["${slot.name}_gap_m"] = v.gap
+        values["${slot.name}_ttc_s"] = v.ttc
+        values["${slot.name}_tg_s"] = v.tg
+      }
+      return values
+    }
 
     fun line(row: ResultRow): String {
       val cars =
@@ -255,19 +284,10 @@ object StartScenarioFeatureExport {
       fields += LEFT_LANE - egoLane
       fields += egoLane - RIGHT_LANE
 
-      val slotValues = slots.map { slot -> slotValues(slot, egoLane, ego, cars) }
-      slotValues.forEach {
-        fields += it.present
-        fields += it.speedDiff
-        fields += it.gap
+      val relative = relativeFeatures(cars, egoLane)
+      for (group in listOf("relative-kinematics", "relative-time-gaps")) {
+        featureGroups.getValue(group).forEach { fields += relative.getValue(it) }
       }
-      slots
-          .zip(slotValues)
-          .filter { it.first.hasTimes }
-          .forEach { (_, v) ->
-            fields += v.ttc
-            fields += v.tg
-          }
 
       for (row2 in BOTTOM_ROW..TOP_ROW) {
         for (lane in RIGHT_LANE..LEFT_LANE) {
@@ -292,36 +312,38 @@ object StartScenarioFeatureExport {
       if (lane !in RIGHT_LANE..LEFT_LANE) return SlotValues()
       val car = cars[cellIndex(slot.row, lane)] ?: return SlotValues(present = 0)
       val speedDiff = car.speedMps - ego.speedMps
-      return when (slot.row) {
-        TOP_ROW -> {
-          val gap = car.positionMeters - ego.positionMeters - vehicleLengthMeters
-          SlotValues(
-              present = 1,
-              speedDiff = speedDiff,
-              gap = gap,
-              ttc =
-                  SurroundingTimes.ttcAhead(gap, car.speedMps, ego.speedMps)
-                      ?: ttcNotClosingSeconds,
-              tg = SurroundingTimes.tgEgo(gap, ego.speedMps),
-          )
-        }
-        BOTTOM_ROW -> {
-          val gap = ego.positionMeters - car.positionMeters - vehicleLengthMeters
-          SlotValues(
-              present = 1,
-              speedDiff = speedDiff,
-              gap = gap,
-              ttc =
-                  SurroundingTimes.ttcBehind(gap, car.speedMps, ego.speedMps)
-                      ?: ttcNotClosingSeconds,
-              tg = SurroundingTimes.tgNeighbor(gap, car.speedMps),
-          )
-        }
-        else ->
-            SlotValues(
-                present = 1, speedDiff = speedDiff, gap = car.positionMeters - ego.positionMeters)
+      val offset = car.positionMeters - ego.positionMeters
+      // Beside: bumper clearance, 0 when the boxes overlap; ahead or behind by the offset's sign.
+      val besideClearance = maxOf(abs(offset) - vehicleLengthMeters, 0.0)
+      return when {
+        slot.row == TOP_ROW -> ahead(speedDiff, offset - vehicleLengthMeters, car, ego)
+        slot.row == BOTTOM_ROW -> behind(speedDiff, -offset - vehicleLengthMeters, car, ego)
+        offset >= 0.0 -> ahead(speedDiff, besideClearance, car, ego).copy(gap = offset)
+        else -> behind(speedDiff, besideClearance, car, ego).copy(gap = offset)
       }
     }
+
+    /** A present vehicle ahead of the ego, [gap] metres between the bumpers. */
+    private fun ahead(speedDiff: Double, gap: Double, car: Car, ego: Car) =
+        SlotValues(
+            present = 1,
+            speedDiff = speedDiff,
+            gap = gap,
+            ttc =
+                SurroundingTimes.ttcAhead(gap, car.speedMps, ego.speedMps) ?: ttcNotClosingSeconds,
+            tg = SurroundingTimes.tgEgo(gap, ego.speedMps),
+        )
+
+    /** A present vehicle behind the ego, [gap] metres between the bumpers. */
+    private fun behind(speedDiff: Double, gap: Double, car: Car, ego: Car) =
+        SlotValues(
+            present = 1,
+            speedDiff = speedDiff,
+            gap = gap,
+            ttc =
+                SurroundingTimes.ttcBehind(gap, car.speedMps, ego.speedMps) ?: ttcNotClosingSeconds,
+            tg = SurroundingTimes.tgNeighbor(gap, car.speedMps),
+        )
   }
 
   private fun log(startNanos: Long, message: String) =

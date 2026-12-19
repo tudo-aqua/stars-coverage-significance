@@ -4,8 +4,8 @@
 #
 #   1. exportMutantFailures         accidents.csv, controllers.csv           (G0)
 #   2. exportStartScenarioFeatures  features of every starting scenario
-#   3. runThresholdSweep            TTC and TG thresholds from the baseline  (step A.2a, D28)
-#   4. exportOracleViolations       violations.csv per oracle                (TTC, TG), then
+#   3. runThresholdSweep            TTC, TG and LC thresholds from the baseline (step A.2a, D28)
+#   4. exportOracleViolations       violations.csv per oracle                (TTC, TG, LC), then
 #                                   their combinations from those two files  (TTC_OR_TG,
 #                                                                             TTC_AND_TG)
 #   5. tree learner                 one call per oracle, one tree run per leaf bound (step C)
@@ -23,14 +23,17 @@
 # override it.
 #
 # Settings (environment variables):
-#   ORACLES        Oracles to draw, default "G0 TTC TG TTC_OR_TG TTC_AND_TG". TTC_OR_TG counts a
-#                  run that violates TTC or TG, TTC_AND_TG one that violates both.
+#   ORACLES        Oracles to draw, default "G0 TTC TG TTC_OR_TG TTC_AND_TG LC". TTC_OR_TG counts a
+#                  run that violates TTC or TG, TTC_AND_TG one that violates both. LC is the
+#                  lane-change oracle: target-lane time gap or far-lane clearance at an ego lane
+#                  change.
 #   LEARN_ORACLES  Oracles to learn new trees for, default $ORACLES. "" learns nothing and only
 #                  draws the tree runs already in the database.
 #   SKIP_EXPORTS   "true" skips steps 1 to 4 and reuses their files, e.g. to resume after a
 #                  failed learner or draw step. Default "false".
-#   FROM_SWEEP     "true" exports TTC and TG with the thresholds of step 3 (chosen.json) instead of
-#                  the defaults of D12/D13 (TTC 1.5 s; TG 0.8 s front, 0.5 s rear). Default "false".
+#   FROM_SWEEP     "true" exports TTC, TG and LC with the thresholds of step 3 (chosen.json) instead
+#                  of the defaults (D12/D13: TTC 1.5 s; TG 0.8 s front, 0.5 s rear; LC 0.8 s to the
+#                  target lane, 10 m to the far lane). Default "false".
 #   PYTHON         Python interpreter with scripts/start_scenario_trees/requirements.txt installed,
 #                  default "python3".
 #   LEARNER_ARGS   Extra arguments for every learner call, e.g. "--n-trials 20 --leaf-bounds 16,68".
@@ -44,7 +47,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-ORACLES="${ORACLES:-G0 TTC TG TTC_OR_TG TTC_AND_TG}"
+ORACLES="${ORACLES:-G0 TTC TG TTC_OR_TG TTC_AND_TG LC}"
 LEARN_ORACLES="${LEARN_ORACLES-$ORACLES}"
 SKIP_EXPORTS="${SKIP_EXPORTS:-false}"
 FROM_SWEEP="${FROM_SWEEP:-false}"
@@ -113,15 +116,19 @@ if [[ "$SKIP_EXPORTS" != "true" ]]; then
   step export_mutant_failures gradle exportMutantFailures
   step export_start_scenario_features gradle exportStartScenarioFeatures
 
-  # 3 and 4: TTC and TG thresholds and their violations, which every distance oracle needs, then
-  # the combinations used, from those two files.
+  # 3 and 4: TTC, TG and LC thresholds and their violations (TTC and TG are needed by every
+  # distance oracle), then the combinations used, from the TTC and TG files.
   used=" ${ORACLES^^} ${LEARN_ORACLES^^} ${SCORE_ORACLES^^} "
-  if [[ "$used" =~ \ (TTC|TG|TTC_OR_TG|TTC_AND_TG)\  ]]; then
+  if [[ "$used" =~ \ (TTC|TG|TTC_OR_TG|TTC_AND_TG|LC)\  ]]; then
     step threshold_sweep gradle runThresholdSweep
     for oracle in ttc tg; do
       step "export_violations_$oracle" \
         gradle exportOracleViolations --args="--oracle=$oracle --fromSweep=$FROM_SWEEP"
     done
+    if [[ "$used" == *" LC "* ]]; then
+      step export_violations_lc \
+        gradle exportOracleViolations --args="--oracle=lc --fromSweep=$FROM_SWEEP"
+    fi
     for oracle in TTC_OR_TG TTC_AND_TG; do
       [[ "$used" == *" $oracle "* ]] || continue
       step "export_violations_${oracle,,}" \

@@ -28,13 +28,18 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTable
 
 /**
- * Thresholds of one TTC or TG oracle (D1, D12, D13): a run violates it when the front or the rear
- * value falls below its threshold.
+ * Thresholds of one TTC, TG or LC oracle (D1, D12, D13): a run violates it when the value of its
+ * first or its second side falls below its threshold. For `ttc` and `tg` the sides are front and
+ * rear on the ego's lane; for `lc` they are the target lane (time gap) and the far lane beyond it
+ * (clearance in metres) at an ego lane change (see [OracleMeasure]).
  *
- * @property oracle `ttc` or `tg`.
- * @property front Threshold for the vehicle in front on the ego's lane (s).
- * @property rear Threshold for the vehicle behind on the ego's lane (s).
- * @property rearMode `always` or `after_lane_change` (D14).
+ * @property oracle `ttc`, `tg` or `lc`.
+ * @property front Threshold of the first side: vehicle in front on the ego's lane (s), or the
+ *   target lane's time gap for `lc` (s).
+ * @property rear Threshold of the second side: vehicle behind on the ego's lane (s), or the far
+ *   lane's clearance for `lc` (m).
+ * @property rearMode Mode of the second side: `always` or `after_lane_change` (D14) for `ttc` and
+ *   `tg`; `always` or `signalled` for `lc`.
  * @property source Where the values come from: `default`, `arguments` or the path of `chosen.json`.
  */
 @Serializable
@@ -47,20 +52,19 @@ data class OracleThresholds(
 ) {
   init {
     require(oracle in OracleViolationExport.DEFAULT_THRESHOLDS) { "Unknown oracle $oracle" }
-    require(rearMode in REAR_MODES) { "rearMode must be one of $REAR_MODES, not $rearMode" }
+    val modes = OracleMeasure.entries.filter { it.oracle == oracle }.map { it.mode }.toSet()
+    require(rearMode in modes) { "rearMode of $oracle must be one of $modes, not $rearMode" }
   }
 
-  /** The front and rear measures of this oracle and their thresholds. */
+  /** The two measures of this oracle, first side then second side, and their thresholds. */
   val measures: List<Pair<OracleMeasure, Float>>
     get() {
       val ofOracle = OracleMeasure.entries.filter { it.oracle == oracle }
+      val (first, second) = ofOracle.map { it.side }.distinct()
       fun pick(side: String, mode: String) = ofOracle.single { it.side == side && it.mode == mode }
-      return listOf(pick("front", "always") to front, pick("rear", rearMode) to rear)
+      return listOf(pick(first, "always") to front, pick(second, rearMode) to rear)
     }
 }
-
-/** Rear modes an oracle can use. */
-private val REAR_MODES = setOf("always", "after_lane_change")
 
 /**
  * Contents of `thresholds.json`, next to `violations.csv`.
@@ -81,8 +85,8 @@ data class OracleViolationInfo(
 )
 
 /**
- * Exports the rows of [ScenarioMutantOutcomesTable] that violate a TTC or TG oracle, for the tree
- * learner (`scripts/start_scenario_trees/`) and the draw experiments.
+ * Exports the rows of [ScenarioMutantOutcomesTable] that violate a TTC, TG or LC oracle, for the
+ * tree learner (`scripts/start_scenario_trees/`) and the draw experiments.
  *
  * `violations.csv` starts with the same two key columns as `accidents.csv` of [MutantFailureExport]
  * (`scenario_config_id`, `controller_id`), so both consumers read either file. Every controller is
@@ -94,12 +98,16 @@ object OracleViolationExport {
   /** Default output folder; the files go to `<dir>/<oracle>/`. */
   const val DEFAULT_OUTPUT_DIR: String = "postEvaluation/oracle_violations"
 
-  /** Default rear mode (D14). */
+  /** Default rear mode of `ttc` and `tg` (D14). */
   const val DEFAULT_REAR_MODE: String = "after_lane_change"
 
-  /** Default front and rear thresholds per oracle (D12, D13). */
+  /**
+   * Default thresholds of the two sides per oracle (D12, D13). `lc` (proposed): 0.8 s to the target
+   * lane, as the front TG, and 10 m to the far lane, the bumper clearance up to which the
+   * supervisor's corridor vetoes a far-lane vehicle on either side.
+   */
   val DEFAULT_THRESHOLDS: Map<String, Pair<Float, Float>> =
-      mapOf("ttc" to (1.5f to 1.5f), "tg" to (0.8f to 0.5f))
+      mapOf("ttc" to (1.5f to 1.5f), "tg" to (0.8f to 0.5f), "lc" to (0.8f to 10.0f))
 
   private const val FETCH_SIZE = 50_000
   private val json = Json {
@@ -108,10 +116,18 @@ object OracleViolationExport {
   }
 
   /**
+   * Default rear mode of [oracle].
+   *
+   * @param oracle `ttc`, `tg` or `lc`.
+   * @return [DEFAULT_REAR_MODE], or `always` (every far-lane vehicle) for `lc`.
+   */
+  fun defaultRearMode(oracle: String): String = if (oracle == "lc") "always" else DEFAULT_REAR_MODE
+
+  /**
    * Reads the combined choice of [oracle] and [rearMode] from `chosen.json` of [ThresholdSweep].
    *
    * @param chosenJson Path of `chosen.json`.
-   * @param oracle `ttc` or `tg`.
+   * @param oracle `ttc`, `tg` or `lc`.
    * @param rearMode Rear mode of the combined choice.
    * @return The thresholds of that choice.
    */

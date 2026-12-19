@@ -10,6 +10,8 @@
   work and how the code computes them exactly ([details](#draw-strategies))
 - v2 accidents are lane-change collisions that the own-lane TTC and TG do not see beforehand
   ([details](#v2-accidents-and-the-dangerous-distance-oracles))
+- Lane-change values (P7): why no geometric metric sees a near-miss of these accidents, and what is
+  recorded instead ([details](#lane-change-values-and-the-lc-oracle))
 
 ## v2 accidents and the dangerous-distance oracles
 
@@ -31,6 +33,37 @@ baseline):
 - Considered and dropped: extra columns for the target-lane gap in the tick before a lane change. For
   ordinary gaps they repeat the existing front and rear-after-lane-change columns one tick earlier.
   Merging onto a car beside the ego is practically always a collision, which G0 already records.
+
+## Lane-change values and the LC oracle
+
+Analysis of 17 December 2026 (`sumoData/fcdReplay/`, e.g. `scenario_835448_mutant_325`). All accidents follow
+one chain. The ego drives on lane 2, a slow car beside it on lane 1 and a faster car beside it on lane 0. The
+slow car moves right (1.7 s), so lane 1 is free, and in the next tick the ego and the lane-0 car both move into
+lane 1.
+
+- **No geometric near-miss exists.** SUMO lane changes take one step, and SUMO drivers never change into an
+  occupied spot. If the lane-0 car does not move in the very same tick, the two cars never get close. TTC, TG,
+  PET or a 2D distance therefore light up only in the collision tick, which G0 already records.
+- **What is recorded instead (P7, `LaneChangeClearance`).** At every ego lane change, from the tick before it:
+  the clearance and time gap to the target lane, and to the far lane beyond it. The far value is 0 in every run
+  in which the ego changes lanes next to a far-lane car, whether or not that car moves too. The baseline's
+  supervisor corridor keeps far-lane cars 10 m behind and 15 m ahead (bumper clearance), so the baseline should
+  stay above 10 m. The sweep checks this after the re-evaluation.
+- **Blinkers.** `Vehicle.signals` holds SUMO's blinker bits. `min_lc_far_signal_gap_m` counts only far-lane cars
+  signalling toward the target lane (an intent conflict), and `min_cut_in_signal_*` counts cars next to the ego
+  signalling toward its lane. Checked on 18 December 2026 with `runManualReplay` on
+  `scenario_835448_mutant_325`: the lane-0 car (sporty_1) shows **no** blinker in any tick before it moves, so
+  `min_lc_far_signal_gap_m` stays NULL in the accident run while `min_lc_far_gap_m` is 0. SUMO's blinkers are
+  visible only for a vehicle that wants to change and is blocked for a while (fast_1 signals left from 0.6 to
+  0.9 s). The signalled columns are recorded but do not detect this hazard; the `lc` oracle therefore uses the
+  unsignalled far clearance (rear mode `always`).
+- **Replay check (same day).** Mutant 325: `lc_far_gap_m = 0` and `lc_far_tg_s = 0` at 1.9 s, target lane 72.5 m
+  free; front TTC and TG 0 at the accident tick (before: missing and 2.62 s). Baseline in the same scenario: it
+  stays on lane 2 for the whole run, so every `lc_*` value is NULL, no violation. The cut-in values are the same
+  in both runs (62.4 m, fast_1 behind), as expected for a value that depends mostly on the scenario.
+- **Overlaps are 0.** A car whose box overlaps the ego's now gives distance 0 on the ego's own lane too
+  (before: dropped, so the front TG read 2.6 s at the accident tick). The start features give beside cars a
+  TTC and TG, 0 when they overlap.
 
 ## Starting Configurations
 

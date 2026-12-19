@@ -54,7 +54,22 @@ import org.jetbrains.exposed.sql.Table
  * @property minRearRightTtc Smallest TTC of the vehicle behind on the lane right of the ego (s).
  * @property minRearRightTg Smallest time gap of the vehicle behind on the lane right of the ego
  *   (s).
+ * @property minLcTargetGap Smallest bumper clearance (m, 0 when overlapping) at an ego lane change
+ *   to a vehicle on the target lane, in the tick before the change; `null` without an ego lane
+ *   change or without such a vehicle. See
+ *   [tools.aqua.stars.coverage.significance.metrics.LaneChangeClearance].
+ * @property minLcTargetTg Like [minLcTargetGap], as a time gap (s).
+ * @property minLcFarGap Like [minLcTargetGap], to a vehicle on the far lane, the lane beyond the
+ *   target lane (simultaneous merge, hazard H3).
+ * @property minLcFarTg Like [minLcFarGap], as a time gap (s).
+ * @property minLcFarSignalGap Like [minLcFarGap], only vehicles whose blinker points toward the
+ *   target lane.
+ * @property minCutInSignalGap Smallest bumper clearance (m) over all ticks to a vehicle on a lane
+ *   next to the ego whose blinker points toward the ego's lane.
+ * @property minCutInSignalTg Like [minCutInSignalGap], as a time gap (s).
  * @property nLaneChanges Number of ticks at which `ego_lane` differs from the previous tick.
+ * @property nOtherLaneChanges Lane changes of the other vehicles that end within one lane of the
+ *   ego.
  * @property nTicks Number of ticks of the run.
  * @property nRuns Always 1: one evaluation run writes exactly one row per (scenario, mutant). A
  *   second evaluation run re-evaluating the same pair overwrites this row rather than merging into
@@ -81,7 +96,16 @@ object ScenarioMutantOutcomesTable : Table("scenario_mutant_outcomes") {
   val minRearLeftTg = float("min_rear_left_tg").nullable()
   val minRearRightTtc = float("min_rear_right_ttc").nullable()
   val minRearRightTg = float("min_rear_right_tg").nullable()
+  val minLcTargetGap = float("min_lc_target_gap_m").nullable()
+  val minLcTargetTg = float("min_lc_target_tg_s").nullable()
+  val minLcFarGap = float("min_lc_far_gap_m").nullable()
+  val minLcFarTg = float("min_lc_far_tg_s").nullable()
+  val minLcFarSignalGap = float("min_lc_far_signal_gap_m").nullable()
+  val minCutInSignalGap = float("min_cut_in_signal_gap_m").nullable()
+  val minCutInSignalTg = float("min_cut_in_signal_tg_s").nullable()
   val nLaneChanges = long("n_lane_changes")
+  // Default so that createMissingTablesAndColumns can add it to a table that already has rows.
+  val nOtherLaneChanges = long("n_other_lane_changes").default(0L)
   val nTicks = long("n_ticks")
   val nRuns = long("n_runs")
   val lcWindowTicks = integer("lc_window_ticks")

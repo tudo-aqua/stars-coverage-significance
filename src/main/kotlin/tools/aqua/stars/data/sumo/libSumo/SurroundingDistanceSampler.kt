@@ -35,8 +35,9 @@ import tools.aqua.stars.data.sumo.dataclasses.dynamicData.SurroundingVehicleDist
  * The gap between two bounding boxes is:
  * - `gapAhead = veh_rear − ego_front` (≥ 0 when vehicle is fully ahead of ego)
  * - `gapBehind = ego_rear − veh_front` (≥ 0 when vehicle is fully behind ego)
- * - Both negative → bounding boxes **overlap** longitudinally (ignored — overlap is a collision
- *   state and not tracked as a distinct cell).
+ * - Both negative → bounding boxes **overlap** longitudinally: distance `0`. On the ego's own lane
+ *   this is a collision state; it goes to the front or rear cell by the same rule as beside
+ *   vehicles (below), so a collision shows as TTC and TG `0`.
  *
  * ## Cell assignment (adjacent-lane vehicles only)
  * | condition                            | cell                             | distance    |
@@ -89,13 +90,19 @@ fun sampleEgoSurroundingDistances(egoId: String): SurroundingVehicleDistances {
 
     if (laneDiff == 0) {
       // ── Same lane: only front / rear ──────────────────────────────────────────────────────────
-      if (gapAhead >= 0.0)
-          snapFront = nearer(snapFront, NeighborSnapshot(gapAhead, vehSpeed, vehAccel))
-      else if (gapBehind >= 0.0)
-          snapRear = nearer(snapRear, NeighborSnapshot(gapBehind, vehSpeed, vehAccel))
-      // Both negative = same-lane collision; ignore for distance purposes.
+      when {
+        gapAhead >= 0.0 ->
+            snapFront = nearer(snapFront, NeighborSnapshot(gapAhead, vehSpeed, vehAccel))
+        gapBehind >= 0.0 ->
+            snapRear = nearer(snapRear, NeighborSnapshot(gapBehind, vehSpeed, vehAccel))
+        // Both negative = boxes overlap (a same-lane collision, e.g. both merged into the lane in
+        // the same tick): distance 0, so TTC and TG read 0 instead of missing. Cell as beside.
+        gapBehind >= gapAhead ->
+            snapRear = nearer(snapRear, NeighborSnapshot(0.0, vehSpeed, vehAccel))
+        else -> snapFront = nearer(snapFront, NeighborSnapshot(0.0, vehSpeed, vehAccel))
+      }
     } else {
-      // ── Adjacent lane: assign to front or rear cell; ignore longitudinal overlaps ─────────────
+      // ── Adjacent lane: assign to front or rear cell; an overlap counts as distance 0 ──────────
       val isLeft = laneDiff == 1 // SUMO: higher index = left
 
       when {

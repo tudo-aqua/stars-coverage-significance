@@ -35,6 +35,9 @@ import tools.aqua.stars.data.sumo.dataclasses.staticData.Lane
  * @property backBumperPositionOnLaneMeters Back bumper lane position (m).
  * @property decelMetersPerSecondSquared vType decel (m/s²).
  * @property emergencyDecelMetersPerSecondSquared vType emergencyDecel (m/s²).
+ * @property signals SUMO signal bits (`Vehicle.getSignals`); see [SIGNAL_BLINKER_RIGHT] and
+ *   [SIGNAL_BLINKER_LEFT]. SUMO's lane-change model sets a blinker while the vehicle wants to
+ *   change lanes, also while the change is blocked.
  */
 data class Vehicle(
     val vehicleId: String,
@@ -48,6 +51,7 @@ data class Vehicle(
     val backBumperPositionOnLaneMeters: Float,
     val decelMetersPerSecondSquared: Float = -4.5f,
     val emergencyDecelMetersPerSecondSquared: Float = -9.0f,
+    val signals: Int = 0,
 ) : EntityType<Vehicle, TimeStep, TickUnitMilliseconds, TickDifferenceMilliseconds>() {
 
   /** Speed in km/h. */
@@ -58,4 +62,27 @@ data class Vehicle(
 
   /** Tracks vehicles across ticks by id only. */
   override fun hashCode(): Int = vehicleId.hashCode()
+
+  /**
+   * Whether the blinker points in [direction].
+   *
+   * @param direction Lane-index direction: positive is left, negative is right (SUMO counts lanes
+   *   from the right).
+   * @return `true` if the blinker of that side is on; `false` for direction 0.
+   */
+  fun signalsToward(direction: Int): Boolean =
+      when {
+        direction > 0 -> signals and SIGNAL_BLINKER_LEFT != 0
+        direction < 0 -> signals and SIGNAL_BLINKER_RIGHT != 0
+        else -> false
+      }
+
+  /** SUMO's signal bits. */
+  companion object {
+    /** `VEH_SIGNAL_BLINKER_RIGHT`. */
+    const val SIGNAL_BLINKER_RIGHT: Int = 1
+
+    /** `VEH_SIGNAL_BLINKER_LEFT`. */
+    const val SIGNAL_BLINKER_LEFT: Int = 2
+  }
 }

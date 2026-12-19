@@ -30,9 +30,13 @@ import tools.aqua.stars.coverage.significance.db.tables.ScenarioMutantOutcomesTa
 /**
  * One `min*` column of [ScenarioMutantOutcomesTable] used as an oracle input.
  *
- * @property oracle `ttc` or `tg`.
- * @property side `front` or `rear`.
- * @property mode `always`, or `after_lane_change` (only ticks shortly after an ego lane change).
+ * Every oracle has two sides, ORed: `front` and `rear` for `ttc` and `tg`; for `lc` (lane change)
+ * `target` (time gap to the target lane, s) and `far` (clearance to the lane beyond it, m).
+ *
+ * @property oracle `ttc`, `tg` or `lc`.
+ * @property side `front` or `rear`; `target` or `far` for `lc`.
+ * @property mode `always`; `after_lane_change` (only ticks shortly after an ego lane change) for a
+ *   rear side; `signalled` (only far-lane vehicles signalling toward the target lane) for `lc/far`.
  * @property column The column holding the run's smallest value.
  */
 enum class OracleMeasure(
@@ -52,7 +56,15 @@ enum class OracleMeasure(
   /** Time gap of the vehicle behind, all ticks. */
   TG_REAR(TG, REAR, ALWAYS, ScenarioMutantOutcomesTable.minRearTg),
   /** Time gap of the vehicle behind, only after an ego lane change. */
-  TG_REAR_AFTER_LC(TG, REAR, AFTER_LANE_CHANGE, ScenarioMutantOutcomesTable.minRearTgAfterLc);
+  TG_REAR_AFTER_LC(TG, REAR, AFTER_LANE_CHANGE, ScenarioMutantOutcomesTable.minRearTgAfterLc),
+  /** Time gap to the target lane at an ego lane change. */
+  LC_TARGET_TG(LC, TARGET, ALWAYS, ScenarioMutantOutcomesTable.minLcTargetTg),
+  /** Clearance to the far lane at an ego lane change, every vehicle there. */
+  LC_FAR_GAP(LC, FAR, ALWAYS, ScenarioMutantOutcomesTable.minLcFarGap),
+  /**
+   * Clearance to the far lane at an ego lane change, only vehicles signalling toward the target.
+   */
+  LC_FAR_SIGNAL_GAP(LC, FAR, SIGNALLED, ScenarioMutantOutcomesTable.minLcFarSignalGap);
 
   /** Key of this measure in `chosen.json`: `oracle/side/mode`. */
   val key: String
@@ -61,10 +73,14 @@ enum class OracleMeasure(
 
 private const val TTC = "ttc"
 private const val TG = "tg"
+private const val LC = "lc"
 private const val FRONT = "front"
 private const val REAR = "rear"
+private const val TARGET = "target"
+private const val FAR = "far"
 private const val ALWAYS = "always"
 private const val AFTER_LANE_CHANGE = "after_lane_change"
+private const val SIGNALLED = "signalled"
 
 /**
  * The baseline's outcomes, one entry per scenario index. Missing values are +infinity (never a
@@ -87,8 +103,8 @@ class BaselineOutcomes(
  * One oracle setting of the sweep: "any of [thresholds] violated" (`min < threshold`, combined with
  * OR), or G0 when [thresholds] is empty.
  *
- * @property oracle `g0`, `ttc` or `tg`.
- * @property side `front`, `rear`, `front+rear` or empty.
+ * @property oracle `g0`, `ttc`, `tg` or `lc`.
+ * @property side A side of [OracleMeasure], both sides joined with `+`, or empty.
  * @property mode Mode of the measure, the rear mode of a combined row, or empty.
  * @property label Threshold(s) as written to `sweep.csv`.
  * @property thresholds The measures and their thresholds.
@@ -138,12 +154,13 @@ data class SweepStats(
 data class SweepRow(val setting: OracleSetting, val stats: SweepStats)
 
 /**
- * Chosen front and rear thresholds of one oracle and rear mode, combined with OR.
+ * Chosen thresholds of the two sides of one oracle and rear mode, combined with OR. For `lc`,
+ * "front" is the target side and "rear" the far side (see [OracleMeasure]).
  *
- * @property oracle `ttc` or `tg`.
- * @property rearMode `always` or `after_lane_change`.
- * @property front Front threshold (s).
- * @property rear Rear threshold (s).
+ * @property oracle `ttc`, `tg` or `lc`.
+ * @property rearMode Mode of the second side: `always`, `after_lane_change` or `signalled`.
+ * @property front Threshold of the first side (s).
+ * @property rear Threshold of the second side (s; m for `lc`).
  * @property combinedPoolLoss Share of scenarios removed by both together.
  * @property withinLimit Whether [combinedPoolLoss] stays within the limit.
  */
@@ -161,7 +178,7 @@ data class CombinedChoice(
  * Contents of `chosen.json`.
  *
  * @property maxPoolLoss The pool-loss limit used.
- * @property grid Thresholds tried per oracle.
+ * @property grid Thresholds tried per oracle, or per `oracle/side` where a side has its own unit.
  * @property perSide Chosen threshold per `oracle/side/mode`, or `null` if none stays within the
  *   limit.
  * @property combined Front and rear choices combined.
@@ -269,7 +286,8 @@ class SweepAccumulator(
 }
 
 /**
- * Step A.2a of `docs/test-bed-plan.md`: threshold sweep for the TTC and TG oracles (P5, P6, D28).
+ * Step A.2a of `docs/test-bed-plan.md`: threshold sweep for the TTC, TG and LC oracles (P5, P6,
+ * D28).
  *
  * For every [OracleMeasure] and every threshold of [GRID], counts the scenarios the baseline
  * violates (`min < threshold`). Per measure, the largest threshold whose share of such scenarios is
@@ -282,11 +300,17 @@ class SweepAccumulator(
  */
 object ThresholdSweep {
 
-  /** Thresholds tried per oracle (s). */
+  /**
+   * Thresholds tried per oracle (s), or per `oracle/side` where that side has its own grid. The far
+   * side of `lc` is a clearance in metres: the supervisor's corridor vetoes far-lane vehicles up to
+   * 10 m behind and 15 m ahead in bumper clearance.
+   */
   val GRID: Map<String, List<Float>> =
       mapOf(
           TTC to listOf(1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f),
           TG to listOf(0.5f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f),
+          "$LC/$TARGET" to listOf(0.5f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f),
+          "$LC/$FAR" to listOf(1.0f, 2.0f, 5.0f, 10.0f, 15.0f, 20.0f, 30.0f),
       )
 
   /** Default pool-loss limit (P5). */
@@ -305,7 +329,13 @@ object ThresholdSweep {
           OracleMeasure.TTC_FRONT to
               listOf(OracleMeasure.TTC_REAR, OracleMeasure.TTC_REAR_AFTER_LC),
           OracleMeasure.TG_FRONT to listOf(OracleMeasure.TG_REAR, OracleMeasure.TG_REAR_AFTER_LC),
+          OracleMeasure.LC_TARGET_TG to
+              listOf(OracleMeasure.LC_FAR_GAP, OracleMeasure.LC_FAR_SIGNAL_GAP),
       )
+
+  /** The grid of [measure]. */
+  private fun gridOf(measure: OracleMeasure): List<Float> =
+      GRID["${measure.oracle}/${measure.side}"] ?: GRID.getValue(measure.oracle)
 
   /**
    * Loads the table, runs the sweep, prints it and writes the outputs to [OUTPUT_DIR].
@@ -379,7 +409,7 @@ object ThresholdSweep {
     val settings = mutableListOf(OracleSetting("g0", "", "", "", emptyList()))
     val chosen = mutableMapOf<OracleMeasure, Float?>()
     for (measure in OracleMeasure.entries) {
-      val grid = GRID.getValue(measure.oracle)
+      val grid = gridOf(measure)
       var best: Float? = null
       for (threshold in grid) {
         val thresholds = listOf(measure to threshold)
@@ -408,7 +438,9 @@ object ThresholdSweep {
         }
         val thresholds = listOf(front to f, rear to r)
         val loss = poolLoss(thresholds)
-        settings += OracleSetting(front.oracle, "front+rear", rear.mode, "$f/$r", thresholds)
+        settings +=
+            OracleSetting(
+                front.oracle, "${front.side}+${rear.side}", rear.mode, "$f/$r", thresholds)
         combined += CombinedChoice(front.oracle, rear.mode, f, r, loss, loss <= maxPoolLoss)
       }
     }

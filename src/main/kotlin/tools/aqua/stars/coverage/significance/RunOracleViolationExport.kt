@@ -27,19 +27,21 @@ import tools.aqua.stars.coverage.significance.postEvaluation.ThresholdSweep
 import tools.aqua.stars.coverage.significance.utils.CliArgs
 
 /**
- * Exports the (scenario, controller) rows that violate the TTC or TG oracle, or a combination of
- * the two, for the decision trees and the draw experiments.
+ * Exports the (scenario, controller) rows that violate the TTC, TG or LC (lane change) oracle, or a
+ * combination of TTC and TG, for the decision trees and the draw experiments.
  *
  * The database connection comes from the usual `DB_HOST`, `DB_PORT`, ... environment variables. A
  * combination (`ttc_or_tg`, `ttc_and_tg`) reads only the two exports of its components
  * ([CombinedOracleExport]) and takes no threshold arguments.
  *
  * @param args
- * - `--oracle=ttc|tg|ttc_or_tg|ttc_and_tg` (required).
- * - `--rearMode=always|after_lane_change` (default `after_lane_change`, D14).
+ * - `--oracle=ttc|tg|lc|ttc_or_tg|ttc_and_tg` (required).
+ * - `--rearMode=always|after_lane_change` (default `after_lane_change`, D14); for `lc`
+ *   `--rearMode=always|signalled` (default `always`: every far-lane vehicle, not only signalling
+ *   ones).
  * - `--fromSweep=true` takes the thresholds of the combined choice in
  *   `postEvaluation/threshold_sweep/chosen.json`; otherwise `--front=` and `--rear=` (defaults
- *   D12/D13: TTC 1.5/1.5 s, TG 0.8/0.5 s).
+ *   D12/D13: TTC 1.5/1.5 s, TG 0.8/0.5 s; LC 0.8 s to the target lane and 10 m to the far lane).
  * - `--outputDir=<dir>` (default [OracleViolationExport.DEFAULT_OUTPUT_DIR]).
  */
 fun main(args: Array<String>) {
@@ -50,7 +52,8 @@ fun main(args: Array<String>) {
     CombinedOracleExport.run(it, outputDir)
     return
   }
-  val rearMode = CliArgs.optionalString(args, "rearMode") ?: OracleViolationExport.DEFAULT_REAR_MODE
+  val rearMode =
+      CliArgs.optionalString(args, "rearMode") ?: OracleViolationExport.defaultRearMode(oracle)
   val thresholds =
       if (CliArgs.optionalBoolean(args, "fromSweep", false)) {
         OracleViolationExport.fromSweep(

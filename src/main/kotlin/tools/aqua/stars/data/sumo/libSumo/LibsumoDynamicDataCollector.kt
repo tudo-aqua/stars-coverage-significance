@@ -280,7 +280,7 @@ class LibsumoDynamicDataCollector(
               "--fcd-output",
               it.toAbsolutePath().toString(),
               "--fcd-output.attributes",
-              "x,y,z,angle,speed,acceleration")
+              "x,y,z,angle,speed,acceleration,signals")
         } ?: emptyList()
 
     Simulation.load(StringVector((baseArgs + fcdArgs).toTypedArray()))
@@ -441,6 +441,7 @@ class LibsumoDynamicDataCollector(
               backBumperPositionOnLaneMeters = backPos,
               decelMetersPerSecondSquared = decelMs2,
               emergencyDecelMetersPerSecondSquared = emergencyDecelMs2,
+              signals = SumoVehicle.getSignals(vehId),
           )
     }
 

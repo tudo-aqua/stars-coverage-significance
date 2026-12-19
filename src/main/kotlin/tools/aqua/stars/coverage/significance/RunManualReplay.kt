@@ -37,7 +37,8 @@ import tools.aqua.stars.data.sumo.libSumo.LibsumoVersion
  *   `python fcdReplay.py -k fcdReplay.sumocfg -f <file>.fcd.xml`.
  * - `.values.txt`: per tick, the values whose minimum the `min_*` columns of
  *   `scenario_mutant_outcomes` hold (the `rear_ttc` column lists every value of `min_rear_ttc`),
- *   computed by the same [ScenarioMutantOutcomeMetric] on the same ticks.
+ *   computed by the same [ScenarioMutantOutcomeMetric] on the same ticks, plus the vehicles whose
+ *   blinker is on.
  *
  * Nothing is written to the database.
  *
@@ -81,16 +82,28 @@ fun main(args: Array<String>) {
   // The ticks the evaluation worker's hook lets through to the metric, in the same order.
   val hook = MaxSecondsEvaluationHook(maxSeconds = MAX_LENGTH_OF_SCENARIO_IN_SECONDS.toInt())
   val metric = ScenarioMutantOutcomeMetric()
-  val values =
-      ticks.filter { hook.evaluate(it) == EvaluationHookResult.OK }.map { metric.evaluate(it) }
+  val evaluated = ticks.filter { hook.evaluate(it) == EvaluationHookResult.OK }
+  val values = evaluated.map { metric.evaluate(it) }
+  val blinkers =
+      evaluated.map { tick ->
+        tick.vehiclesInTick
+            .filter { it.signalsToward(1) || it.signalsToward(-1) }
+            .joinToString(" ") {
+              val side =
+                  (if (it.signalsToward(1)) "L" else "") + (if (it.signalsToward(-1)) "R" else "")
+              "${it.vehicleId}:$side"
+            }
+      }
 
   valuesFile.writeText(
       "scenario $scenarioId (${scenario.humanReadableScenarioId}), mutant number " +
           "${mutant.mutantNumber} (id $mutantId, ${mutant.className})\n" +
-          "TTC/TG in seconds, '-' = not finite (no vehicle or not closing in); " +
-          "lc = within ${ScenarioMutantOutcomeMetric.LC_WINDOW_TICKS} ticks after an ego lane " +
-          "change; the last row is the minimum, as stored in scenario_mutant_outcomes.\n\n" +
-          formatTickValues(values))
+          "TTC/TG in seconds, columns ending in _m in metres, '-' = not finite (no vehicle or " +
+          "not closing in); lc = within ${ScenarioMutantOutcomeMetric.LC_WINDOW_TICKS} ticks " +
+          "after an ego lane change; lc_* values stand on the tick the ego's lane changed and " +
+          "describe the tick before; blinkers = vehicles with a blinker on (L left, R right); " +
+          "the last row is the minimum, as stored in scenario_mutant_outcomes.\n\n" +
+          formatTickValues(values, blinkers))
 
   println(
       """
@@ -106,13 +119,38 @@ fun main(args: Array<String>) {
  * Formats [values] as a fixed-width table with one row per tick and a final `min` row.
  *
  * @param values The per-tick values of one run, in tick order.
+ * @param blinkers If not null, one text per tick, printed left-aligned as a last `blinkers` column.
  * @return The table, one line per row.
  */
-internal fun formatTickValues(values: List<ScenarioMutantOutcomeMetric.TickValues>): String {
-  fun fmt(v: Float?) = v?.let { "%.3f".format(java.util.Locale.ROOT, it) } ?: "-"
-
+internal fun formatTickValues(
+    values: List<ScenarioMutantOutcomeMetric.TickValues>,
+    blinkers: List<String>? = null,
+): String {
   val names = values.firstOrNull()?.timeValues?.map { it.first } ?: return "no ticks\n"
   val header = listOf("t_s", "lane", "speed", "lc", "accident") + names
+  val table = numericTable(values, header, names)
+  val widths = header.indices.map { c -> table.maxOf { it[c].length } }
+  return table
+      .mapIndexed { r, row ->
+        val cells = row.mapIndexed { c, cell -> cell.padStart(widths[c]) }
+        val extra =
+            when {
+              blinkers == null -> emptyList()
+              r == 0 -> listOf("blinkers")
+              else -> listOf(blinkers.getOrElse(r - 1) { "" })
+            }
+        (cells + extra).joinToString("  ").trimEnd() + "\n"
+      }
+      .joinToString("")
+}
+
+/** The header row, one row per tick and the `min` row, as text cells. */
+private fun numericTable(
+    values: List<ScenarioMutantOutcomeMetric.TickValues>,
+    header: List<String>,
+    names: List<String>,
+): List<List<String>> {
+  fun fmt(v: Float?) = v?.let { "%.3f".format(java.util.Locale.ROOT, it) } ?: "-"
   val rows =
       values.map { v ->
         listOf(
@@ -125,9 +163,5 @@ internal fun formatTickValues(values: List<ScenarioMutantOutcomeMetric.TickValue
   val minRow =
       listOf("min", "", "", "", "") +
           names.indices.map { i -> fmt(values.mapNotNull { it.timeValues[i].second }.minOrNull()) }
-  val table = listOf(header) + rows + listOf(minRow)
-  val widths = header.indices.map { c -> table.maxOf { it[c].length } }
-  return table.joinToString("") { row ->
-    row.mapIndexed { c, cell -> cell.padStart(widths[c]) }.joinToString("  ") + "\n"
-  }
+  return listOf(header) + rows + listOf(minRow)
 }

@@ -60,4 +60,13 @@ class RunManualReplayTest {
     assertEquals(listOf("0.0", "0.1", "0.2", "min"), column("t_s"))
     assertEquals(listOf("3.000", "-", "1.500", "1.500"), column("rear_ttc"))
   }
+
+  /** The blinkers come last, one text per tick, and the `min` row has none. */
+  @Test
+  fun `appends the blinkers column`() {
+    val lines = formatTickValues(listOf(tick(0, 3f), tick(100, null)), listOf("p:L", "")).lines()
+    assertEquals(true, lines[0].endsWith("blinkers"))
+    assertEquals(true, lines[1].endsWith("p:L"))
+    assertEquals(true, lines[3].startsWith("min") && !lines[3].endsWith("p:L"))
+  }
 }
